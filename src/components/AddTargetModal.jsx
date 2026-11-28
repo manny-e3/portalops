@@ -501,10 +501,11 @@ else
   export ROLLDOWN_WORKERS=1
   export UV_THREADPOOL_SIZE=1
   export NODE_OPTIONS="--max-old-space-size=512"
-  npm ci --omit=dev 2>/dev/null || npm install --omit=dev 2>/dev/null || true
+  npm ci 2>/dev/null || npm install 2>/dev/null || true
   npm run build
   if [ -d "dist" ]; then
     cp -rf dist/* .
+    rm -rf node_modules package-lock.json 2>/dev/null || true
   fi
 fi
 
@@ -746,7 +747,7 @@ fi`
       'DIR_BASENAME=$(basename "$(pwd)")',
       '',
       '# Auto-inject basename into BrowserRouter if not specified in code',
-      'for RF in src/main.jsx src/main.tsx src/main.js src/App.jsx src/App.tsx src/App.js src/index.jsx src/index.js; do',
+      'for RF in src/main.jsx src/main.tsx src/main.js src/App.jsx src/App.tsx src/App.js src/index.jsx src/index.js src/router/index.tsx src/router/index.jsx src/router.tsx src/router.js; do',
       '  if [ -f "$RF" ] && grep -q "<BrowserRouter" "$RF" && ! grep -q "basename" "$RF"; then',
       '    sed -i -E \'s/<BrowserRouter([ >])/<BrowserRouter basename="\\/\'"$DIR_BASENAME"\'"\\1/g\' "$RF" 2>/dev/null || true',
       '  fi',
@@ -780,19 +781,10 @@ fi`
       '<IfModule mod_rewrite.c>',
       '  RewriteEngine On',
       '  RewriteBase /__SUBDIR__/',
-      '  # If file exists in dist/, rewrite to dist/',
-      '  RewriteCond %{DOCUMENT_ROOT}/__SUBDIR__/dist/$1 -f',
-      '  RewriteRule ^(.*)$ dist/$1 [L]',
-      '  # SPA client-side routing fallback to dist/index.html',
-      '  RewriteCond %{REQUEST_FILENAME} !-f',
-      '  RewriteCond %{REQUEST_FILENAME} !-d',
-      '  RewriteCond %{DOCUMENT_ROOT}/__SUBDIR__/dist/index.html -f',
-      '  RewriteRule . dist/index.html [L]',
-      '  # Standard fallback to root index.html',
       '  RewriteRule ^index\\.html$ - [L]',
       '  RewriteCond %{REQUEST_FILENAME} !-f',
       '  RewriteCond %{REQUEST_FILENAME} !-d',
-      '  RewriteRule . index.html [L]',
+      '  RewriteRule . /__SUBDIR__/index.html [L]',
       '</IfModule>',
       'HTACCESS_EOF',
       'sed -i "s/__SUBDIR__/$DIR_BASENAME/g" .htaccess',
@@ -825,7 +817,9 @@ chmod -R 777 storage bootstrap/cache 2>/dev/null || true
 
 if [ -f "composer.json" ]; then
   echo "Installing Composer dependencies..."
-  composer install --no-interaction --prefer-dist --optimize-autoloader --no-dev || true
+  COMPOSER_BIN="composer"
+  command -v composer.bat >/dev/null 2>&1 && COMPOSER_BIN="composer.bat"
+  $COMPOSER_BIN install --no-interaction --prefer-dist --optimize-autoloader --no-dev || true
 fi
 
 if [ ! -f ".env" ] && [ -f ".env.example" ]; then
@@ -837,6 +831,10 @@ if [ -f "artisan" ]; then
     echo "Generating application encryption key..."
     php artisan key:generate --force || true
   fi
+  if grep -qiE '"tymon/jwt-auth"' composer.json 2>/dev/null && ! grep -qE '^[[:space:]]*JWT_SECRET=[a-zA-Z0-9]' .env 2>/dev/null; then
+    echo "Generating jwt-auth secret..."
+    php artisan jwt:secret --force || true
+  fi
   echo "Running database migrations..."
   php artisan migrate --force || true
   php artisan storage:link 2>/dev/null || true
@@ -844,23 +842,26 @@ if [ -f "artisan" ]; then
 fi
 
 # 1. Create root index.php gateway so Apache immediately serves Laravel
-cat << 'PHP_EOF' > index.php
+if [ -f "public/index.php" ]; then
+  cat << 'PHP_EOF' > index.php
 <?php
 require_once __DIR__ . '/public/index.php';
 PHP_EOF
-chmod 644 index.php 2>/dev/null || true
+  chmod 644 index.php 2>/dev/null || true
+fi
 
 # 2. Create root .htaccess to route requests and block access to .env
 cat << 'HT_EOF' > .htaccess
-Options -Indexes
 <IfModule mod_rewrite.c>
+  Options -MultiViews -Indexes
   RewriteEngine On
-  RewriteRule (^|/)\.(?!well-known) - [F,L]
+  RewriteCond %{HTTP:Authorization} .
+  RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+  RewriteRule ^\.(?!well-known) - [F,L]
   RewriteRule ^(app|bootstrap|config|database|resources|routes|storage|tests|vendor)(/|$) - [F,L]
-  RewriteCond %{REQUEST_FILENAME} -f [OR]
-  RewriteCond %{REQUEST_FILENAME} -d
-  RewriteRule ^ - [L]
-  RewriteRule ^ public/index.php [L]
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteRule ^ index.php [L]
 </IfModule>
 HT_EOF
 chmod 644 .htaccess 2>/dev/null || true

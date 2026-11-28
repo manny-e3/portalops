@@ -10,23 +10,52 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
-  ExternalLink,
+  Sparkles,
+  Loader2,
 } from 'lucide-react'
 import { analyzeDeploymentError } from '../utils/logDiagnostics'
 
-export function DeploymentDiagnostics({ logs = [], exitCode = null, className = '' }) {
+export function DeploymentDiagnostics({
+  aiDiagnosis = null,
+  logs = [],
+  exitCode = null,
+  onTriggerTriage = null,
+  isTriaging = false,
+  className = '',
+}) {
   const [isExpanded, setIsExpanded] = useState(true)
   const [copied, setCopied] = useState(false)
 
-  const diagnostic = analyzeDeploymentError(logs, exitCode)
-  if (!diagnostic) return null
+  // Use AI Diagnosis if available, else fallback to regex heuristics
+  const fallbackDiagnostic = analyzeDeploymentError(logs, exitCode)
+  const isAi = !!aiDiagnosis
 
-  const isServer = diagnostic.origin === 'server'
-  const isProject = diagnostic.origin === 'project'
-  const isDatabase = diagnostic.origin === 'database'
+  const diagnostic = aiDiagnosis
+    ? {
+        origin: aiDiagnosis.origin || 'project',
+        badge: aiDiagnosis.badge || 'AI DIAGNOSIS',
+        badgeColor:
+          aiDiagnosis.origin === 'server'
+            ? 'bg-[#FAF3E7] text-[#B87E0C] border-[#F1D6A4]'
+            : aiDiagnosis.origin === 'database'
+              ? 'bg-[#FAEBE9] text-[#C2412D] border-[#F1B5AC]'
+              : 'bg-[#E2F0FD] text-[#005459] border-[#BEDDF7]',
+        iconType: aiDiagnosis.origin === 'server' ? 'server' : aiDiagnosis.origin === 'database' ? 'database' : 'code',
+        title: aiDiagnosis.title,
+        summary: aiDiagnosis.summary,
+        suggestedFix: aiDiagnosis.suggestedFix,
+        highlightedLine: aiDiagnosis.highlightedLine,
+      }
+    : fallbackDiagnostic
+
+  if (!diagnostic && !onTriggerTriage) return null
+
+  const isServer = diagnostic?.origin === 'server'
+  const isProject = diagnostic?.origin === 'project'
+  const isDatabase = diagnostic?.origin === 'database'
 
   const handleCopyError = () => {
-    if (diagnostic.highlightedLine) {
+    if (diagnostic?.highlightedLine) {
       navigator.clipboard?.writeText(diagnostic.highlightedLine)
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
@@ -47,13 +76,13 @@ export function DeploymentDiagnostics({ logs = [], exitCode = null, className = 
       : 'bg-[#FAEBE9] dark:bg-[#2E1414] text-[#C2412D] dark:text-[#E87363]'
 
   const IconComponent =
-    diagnostic.iconType === 'server'
+    diagnostic?.iconType === 'server'
       ? Server
-      : diagnostic.iconType === 'code'
+      : diagnostic?.iconType === 'code'
         ? Code2
-        : diagnostic.iconType === 'database'
+        : diagnostic?.iconType === 'database'
           ? Database
-          : diagnostic.iconType === 'git'
+          : diagnostic?.iconType === 'git'
             ? GitBranch
             : AlertTriangle
 
@@ -69,29 +98,63 @@ export function DeploymentDiagnostics({ logs = [], exitCode = null, className = 
           </div>
 
           <div className="flex items-center gap-2 flex-wrap min-w-0">
-            <span
-              className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider border ${diagnostic.badgeColor}`}
-            >
-              {diagnostic.badge}
-            </span>
+            {diagnostic && (
+              <span
+                className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider border ${diagnostic.badgeColor}`}
+              >
+                {diagnostic.badge}
+              </span>
+            )}
+
+            {isAi && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
+                <Sparkles className="w-3 h-3 text-purple-600 dark:text-purple-400" />
+                Gemini AI Triage
+              </span>
+            )}
+
             <h4 className="text-[13px] font-bold text-zinc-900 dark:text-white truncate">
-              {diagnostic.title}
+              {diagnostic?.title || 'Deployment Failed'}
             </h4>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setIsExpanded(!isExpanded)}
-          className="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors p-1 cursor-pointer"
-          title={isExpanded ? 'Collapse diagnostic details' : 'Expand diagnostic details'}
-        >
-          {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-        </button>
+        <div className="flex items-center gap-2">
+          {onTriggerTriage && (
+            <button
+              type="button"
+              onClick={onTriggerTriage}
+              disabled={isTriaging}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-md bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-750 transition-colors cursor-pointer disabled:opacity-50"
+              title="Run or re-run Gemini AI failure analysis"
+            >
+              {isTriaging ? (
+                <>
+                  <Loader2 className="w-3 h-3 animate-spin text-purple-600" />
+                  Analyzing...
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-3 h-3 text-purple-600" />
+                  {isAi ? 'Re-analyze' : 'Analyze with Gemini'}
+                </>
+              )}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setIsExpanded(!isExpanded)}
+            className="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors p-1 cursor-pointer"
+            title={isExpanded ? 'Collapse diagnostic details' : 'Expand diagnostic details'}
+          >
+            {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          </button>
+        </div>
       </div>
 
       {/* Expanded Content Body */}
-      {isExpanded && (
+      {isExpanded && diagnostic && (
         <div className="p-4 space-y-3 text-[12px] leading-relaxed">
           {/* Plain-English Root Cause Explanation */}
           <div>
@@ -119,18 +182,19 @@ export function DeploymentDiagnostics({ logs = [], exitCode = null, className = 
           )}
 
           {/* Actionable Recommended Resolution */}
-          <div className="pt-2 border-t border-inherit flex items-start gap-2.5 text-zinc-700 dark:text-zinc-300">
-            <Lightbulb className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
-            <div>
-              <span className="font-semibold text-zinc-900 dark:text-white mr-1.5">
-                Suggested Fix:
-              </span>
-              <span>{diagnostic.suggestedFix}</span>
+          {diagnostic.suggestedFix && (
+            <div className="pt-2 border-t border-inherit flex items-start gap-2.5 text-zinc-700 dark:text-zinc-300">
+              <Lightbulb className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+              <div>
+                <span className="font-semibold text-zinc-900 dark:text-white mr-1.5">
+                  Suggested Fix:
+                </span>
+                <span>{diagnostic.suggestedFix}</span>
+              </div>
             </div>
-          </div>
+          )}
         </div>
       )}
     </div>
   )
 }
-

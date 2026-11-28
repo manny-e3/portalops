@@ -75,6 +75,7 @@ export function ServersView() {
           s?.port === 5985 ||
           s?.port === 5986 ||
           s?.protocol?.includes('WINRM') ||
+          s?.username?.toLowerCase() === 'administrator' ||
           s?.name?.toLowerCase().includes('win')
 
         const detectedType = isWin ? 'WINDOWS' : 'LINUX'
@@ -607,7 +608,7 @@ export function ServersView() {
 
         {/* Table Footer */}
         <div className="px-5 py-3 border-t border-[#E2E7E4] bg-[#FAFBFB] flex items-center justify-between text-[11px] font-mono text-[#565f6b]">
-          <span>Linux / Unix VPS (SSH Port 22)</span>
+          <span>Linux (SSH Port 22) · Windows Server (WinRM Port 5985/5986 or OpenSSH)</span>
           <span>Showing {filteredServers.length} of {servers.length} total hosts</span>
         </div>
       </div>

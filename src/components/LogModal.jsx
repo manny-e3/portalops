@@ -14,11 +14,13 @@ import {
   ChevronDown,
   ChevronUp,
   PanelBottom,
-  Download
+  Download,
+  Sparkles
 } from 'lucide-react'
 import { api } from '../services/api'
 import { PipelineStepper } from './PipelineStepper'
 import { DeploymentDiagnostics } from './DeploymentDiagnostics'
+import { ClientReleaseNotesModal } from './ClientReleaseNotesModal'
 
 export function LogModal({
   isOpen,
@@ -41,6 +43,10 @@ export function LogModal({
   const [isRetrying, setIsRetrying] = useState(false)
   const [filterMode, setFilterMode] = useState('clean') // 'clean' | 'all' | 'errors'
   const [searchQuery, setSearchQuery] = useState('')
+  const [aiDiagnosis, setAiDiagnosis] = useState(null)
+  const [isTriaging, setIsTriaging] = useState(false)
+  const [clientNotes, setClientNotes] = useState(null)
+  const [showNotesModal, setShowNotesModal] = useState(false)
   const terminalEndRef = useRef(null)
 
   useEffect(() => {
@@ -50,8 +56,20 @@ export function LogModal({
     const fetchLogs = async () => {
       if (!deploymentId) {
         setLogs([])
+        setAiDiagnosis(null)
+        setClientNotes(null)
         return
       }
+
+      // Fetch deployment details for AI diagnostics & client notes
+      api(`/deployments/${deploymentId}`)
+        .then((d) => {
+          if (!cancelled && d) {
+            if (d.aiDiagnosis) setAiDiagnosis(d.aiDiagnosis)
+            if (d.clientNotes) setClientNotes(d.clientNotes)
+          }
+        })
+        .catch(() => {})
 
       setLoading(true)
       try {
@@ -185,6 +203,21 @@ export function LogModal({
     }
   }
 
+  const handleTriggerAiTriage = async () => {
+    if (!deploymentId) return
+    setIsTriaging(true)
+    try {
+      const res = await api(`/deployments/${deploymentId}/triage`, { method: 'POST' })
+      if (res?.diagnosis || res?.aiDiagnosis) {
+        setAiDiagnosis(res.diagnosis || res.aiDiagnosis)
+      }
+    } catch (err) {
+      console.error('Failed to trigger AI triage:', err)
+    } finally {
+      setIsTriaging(false)
+    }
+  }
+
   const s = String(status || '').toUpperCase()
   const isFailed = s === 'FAILED' || s === 'CANCELLED'
   const isRunning = s === 'RUNNING'
@@ -261,20 +294,21 @@ export function LogModal({
   const isDocked = dockMode === 'docked'
 
   return (
-    <div
-      className={
-        isDocked
-          ? 'fixed inset-x-0 bottom-0 z-50 pointer-events-none flex flex-col justify-end p-2 sm:p-4 select-none'
-          : 'fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#0A0E14]/60 backdrop-blur-xs select-none'
-      }
-    >
+    <>
       <div
-        className={`w-full bg-[#0E151D] border border-[#24313E] overflow-hidden shadow-2xl flex flex-col font-mono text-[12px] pointer-events-auto transition-all duration-200 ${
+        className={
           isDocked
-            ? 'max-w-[1400px] mx-auto rounded-t-[12px] border-b-0 h-[400px] sm:h-[440px] max-h-[85vh] shadow-[0_-8px_30px_rgba(0,0,0,0.5)] animate-in slide-in-from-bottom-4'
-            : 'max-w-[920px] rounded-[10px] max-h-[88vh] animate-in zoom-in-95'
-        }`}
+            ? 'fixed inset-x-0 bottom-0 z-50 pointer-events-none flex flex-col justify-end p-2 sm:p-4 select-none'
+            : 'fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#0A0E14]/60 backdrop-blur-xs select-none'
+        }
       >
+        <div
+          className={`w-full bg-[#0E151D] border border-[#24313E] overflow-hidden shadow-2xl flex flex-col font-mono text-[12px] pointer-events-auto transition-all duration-200 ${
+            isDocked
+              ? 'max-w-[1400px] mx-auto rounded-t-[12px] border-b-0 h-[400px] sm:h-[440px] max-h-[85vh] shadow-[0_-8px_30px_rgba(0,0,0,0.5)] animate-in slide-in-from-bottom-4'
+              : 'max-w-[920px] rounded-[10px] max-h-[88vh] animate-in zoom-in-95'
+          }`}
+        >
         {/* Title Bar */}
         <div className="h-[46px] px-3 sm:px-4 bg-[#141C26] border-b border-[#24313E] flex items-center justify-between text-white shrink-0 gap-2">
           <div className="flex items-center gap-1.5 sm:gap-2.5 truncate min-w-0">
@@ -288,6 +322,18 @@ export function LogModal({
 
           {/* Action Tools */}
           <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            {isSuccess && (
+              <button
+                type="button"
+                onClick={() => setShowNotesModal(true)}
+                className="h-[26px] px-2 sm:px-2.5 rounded-[5px] bg-purple-950/70 hover:bg-purple-900/90 border border-purple-800 text-purple-300 hover:text-white text-[11px] font-sans font-medium flex items-center gap-1 transition-colors cursor-pointer shadow-xs"
+                title="Generate client-friendly release notes"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-purple-400" />
+                <span className="hidden sm:inline">Client Notes</span>
+              </button>
+            )}
+
             {onRetry && isFailed && (
               <button
                 type="button"
@@ -427,7 +473,12 @@ export function LogModal({
         {/* Intelligent Failure Diagnostics Banner */}
         {status === 'FAILED' && (
           <div className="px-4 pt-3 pb-1 bg-[#101720] border-b border-[#24313E] shrink-0">
-            <DeploymentDiagnostics logs={logs} />
+            <DeploymentDiagnostics
+              aiDiagnosis={aiDiagnosis}
+              logs={logs}
+              onTriggerTriage={handleTriggerAiTriage}
+              isTriaging={isTriaging}
+            />
           </div>
         )}
 
@@ -511,5 +562,15 @@ export function LogModal({
         </div>
       </div>
     </div>
+
+    <ClientReleaseNotesModal
+      isOpen={showNotesModal}
+      onClose={() => setShowNotesModal(false)}
+      deploymentId={deploymentId}
+      projectName={serviceName}
+      commitSha={commitSha}
+      initialNotes={clientNotes}
+    />
+  </>
   )
 }
