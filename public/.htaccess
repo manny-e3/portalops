@@ -16,7 +16,7 @@
 
 <IfModule mod_rewrite.c>
   RewriteEngine On
-  RewriteBase /
+  RewriteBase /deployportal/
 
   # If an existing asset, file, or directory is requested, serve directly
   RewriteCond %{REQUEST_FILENAME} -f [OR]
@@ -29,6 +29,6 @@
   # BYOS Zero-Friction 1-Line Server Setup Script & Callback Bridge
   RewriteRule ^setup/(.*)$ setup.php?file=$1 [QSA,L]
 
-  # All Single Page Application routes rewrite to /index.html
-  RewriteRule . /index.html [L]
+  # All Single Page Application routes rewrite to index.html inside /deployportal/
+  RewriteRule . index.html [L]
 </IfModule>
