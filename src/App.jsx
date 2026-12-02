@@ -12,7 +12,6 @@ import {
   CreateServerView,
   DeploymentsView,
   UsersView,
-  TeamDetailView,
   AuditLogView,
   SettingsView,
   ProfileView,
@@ -114,9 +113,9 @@ export default function App() {
               <Route path="/servers/create" element={<CreateServerView />} />
               <Route path="/servers/new" element={<CreateServerView />} />
               <Route path="/deployments" element={<DeploymentsView />} />
-              <Route path="/users" element={<Navigate to="/teams/members" replace />} />
-              <Route path="/teams" element={<TeamDetailView />} />
-              <Route path="/teams/:tab" element={<TeamDetailView />} />
+              <Route path="/users" element={<UsersView />} />
+              <Route path="/teams" element={<Navigate to="/users" replace />} />
+              <Route path="/teams/:tab" element={<Navigate to="/users" replace />} />
               <Route path="/audit-log" element={<AuditLogView />} />
               <Route path="/settings" element={<SettingsView />} />
               <Route path="/profile" element={<ProfileView />} />

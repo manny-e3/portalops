@@ -3,16 +3,8 @@ import {
   X,
   Play,
   GitBranch,
-  ShieldAlert,
-  Check,
-  Package,
-  Layers,
   Lock,
-  Flame,
-  AlertTriangle,
-  RotateCcw,
-  Activity,
-  ShieldCheck,
+  Terminal,
   Server
 } from 'lucide-react'
 import { Button } from './Button'
@@ -33,16 +25,9 @@ export function DeployModal({
   const { role } = useAuth()
   const [projectList, setProjectList] = useState(projects)
   const [selectedProjectId, setSelectedProjectId] = useState('')
+  const [selectedTargetId, setSelectedTargetId] = useState('')
   const [environment, setEnvironment] = useState(currentEnv)
-  const [sourceType, setSourceType] = useState('git') // 'git' | 'registry'
   const [branch, setBranch] = useState('main')
-  const [commitSha, setCommitSha] = useState('')
-  const [version, setVersion] = useState('')
-  const [imageRepo, setImageRepo] = useState('')
-  const [imageTag, setImageTag] = useState('latest')
-  const [strategy, setStrategy] = useState('canary') // 'canary' | 'rolling' | 'blue-green'
-  const [canaryPercent, setCanaryPercent] = useState(10)
-  const [autoRollbackOnFailure, setAutoRollbackOnFailure] = useState(false)
   const [emergencyBypassNote, setEmergencyBypassNote] = useState('')
   const [preflightEvaluation, setPreflightEvaluation] = useState(null)
   const [isPreflightOpen, setIsPreflightOpen] = useState(false)
@@ -76,17 +61,15 @@ export function DeployModal({
     fetchProjects()
   }, [isOpen, projects, selectedProjectId])
 
-  // Update branch and image defaults when project changes
+  const selectedProj = projectList.find((p) => p.id === selectedProjectId)
+  const projectTargets = selectedProj?.targets || []
+
   const handleProjectSelect = (projId) => {
     setSelectedProjectId(projId)
+    setSelectedTargetId('')
     const selected = projectList.find((p) => p.id === projId)
     if (selected) {
       setBranch(selected.defaultBranch || selected.branch || 'main')
-      if (selected.repoUrl) {
-        // Deriving clean container repo name from git repo
-        const repoName = selected.repoUrl.split('/').pop()?.replace(/\.git$/, '') || selected.name
-        setImageRepo(`ghcr.io/org/${repoName}`)
-      }
     }
   }
 
@@ -98,23 +81,16 @@ export function DeployModal({
   const requiresBypassNote = freezeCheck.isBlocked && freezeCheck.canBypass
 
   const executeDispatch = (overrideData = {}) => {
-    const selectedProj = projectList.find((p) => p.id === selectedProjectId)
     onDeploy({
       projectId: selectedProjectId,
+      targetIds: selectedTargetId ? [selectedTargetId] : undefined,
       service: selectedProj?.name || 'Service',
       environment,
-      sourceType,
-      branch: sourceType === 'git' ? branch : undefined,
-      commitSha: sourceType === 'git' ? commitSha || undefined : undefined,
-      version: version || imageTag || 'v1.0.0',
-      image: sourceType === 'registry' ? `${imageRepo}:${imageTag}` : undefined,
-      strategy,
-      canaryPercent: strategy === 'canary' ? canaryPercent : undefined,
-      autoRollbackOnFailure,
+      branch: branch.trim() || selectedProj?.defaultBranch || 'main',
       emergencyBypass: overrideData.emergencyBypass
         ? overrideData.bypassReason
         : requiresBypassNote
-        ? emergencyBypassNote
+        ? emergencyBypassNote.trim()
         : undefined
     })
     onClose()
@@ -122,9 +98,7 @@ export function DeployModal({
 
   const handleSubmit = async (e) => {
     e.preventDefault()
-    if (isLocked) return
-
-    const selectedProj = projectList.find((p) => p.id === selectedProjectId)
+    if (isLocked || !selectedProjectId) return
 
     // Evaluate policy guardrails before dispatching
     try {
@@ -132,14 +106,14 @@ export function DeployModal({
       const evalResult = evaluateGuardrails({
         project: selectedProj,
         environment,
-        commitSha: commitSha || 'HEAD',
+        commitSha: 'HEAD',
         author: role,
         role,
-        isCanary: strategy === 'canary',
+        isCanary: false,
         policies
       })
 
-      if (evalResult.hasBlockingViolation && !emergencyBypassNote) {
+      if (evalResult.hasBlockingViolation && !emergencyBypassNote.trim()) {
         setPreflightEvaluation(evalResult)
         setIsPreflightOpen(true)
         return
@@ -240,189 +214,75 @@ export function DeployModal({
             <label className="block text-[11px] font-mono uppercase font-semibold text-[#5E6B76] mb-1.5">
               SERVICE DEFINITION
             </label>
-            <div className="relative">
-              <select
-                value={selectedProjectId}
-                onChange={(e) => handleProjectSelect(e.target.value)}
-                className="h-[34px] w-full bg-[#FFFFFF] border border-[#CDD4D0] rounded-[6px] px-3 text-[13px] text-[#17202A] focus:outline-none focus:border-[#005459] focus:ring-2 focus:ring-[#005459]/15 cursor-pointer font-medium"
-              >
-                {projectList.length > 0 ? (
-                  projectList.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} {p.repoUrl ? `(${p.repoUrl.split('/').pop()?.replace(/\.git$/, '')})` : ''}
-                    </option>
-                  ))
-                ) : (
-                  <option value="">No registered services found</option>
-                )}
-              </select>
-            </div>
+            <select
+              value={selectedProjectId}
+              onChange={(e) => handleProjectSelect(e.target.value)}
+              className="h-[34px] w-full bg-[#FFFFFF] border border-[#CDD4D0] rounded-[6px] px-3 text-[13px] text-[#17202A] focus:outline-none focus:border-[#005459] focus:ring-2 focus:ring-[#005459]/15 cursor-pointer font-medium"
+            >
+              {projectList.length > 0 ? (
+                projectList.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} {p.repoUrl ? `(${p.repoUrl.split('/').pop()?.replace(/\.git$/, '')})` : ''}
+                  </option>
+                ))
+              ) : (
+                <option value="">No registered services found</option>
+              )}
+            </select>
           </div>
 
-          {/* Artifact Source Type: Git vs Container Registry */}
-          <div>
-            <label className="block text-[11px] font-mono uppercase font-semibold text-[#5E6B76] mb-1.5">
-              ARTIFACT SOURCE
-            </label>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[12px]">
-              <button
-                type="button"
-                onClick={() => setSourceType('git')}
-                className={`h-[34px] px-3 rounded-[6px] border flex items-center justify-center gap-2 font-medium transition-colors cursor-pointer ${
-                  sourceType === 'git'
-                    ? 'bg-[#E2F0FD] border-[#BEDDF7] text-[#005459] font-bold'
-                    : 'bg-white border-[#CDD4D0] text-[#565f6b] hover:bg-[#F4F6F5]'
-                }`}
-              >
-                <GitBranch className="w-3.5 h-3.5" />
-                <span>Deploy from Git Branch</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setSourceType('registry')}
-                className={`h-[34px] px-3 rounded-[6px] border flex items-center justify-center gap-2 font-medium transition-colors cursor-pointer ${
-                  sourceType === 'registry'
-                    ? 'bg-[#E2F0FD] border-[#BEDDF7] text-[#005459] font-bold'
-                    : 'bg-white border-[#CDD4D0] text-[#565f6b] hover:bg-[#F4F6F5]'
-                }`}
-              >
-                <Package className="w-3.5 h-3.5" />
-                <span>Container Registry Tag</span>
-              </button>
+          {/* Git Branch & Target Server */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11px] font-mono uppercase font-semibold text-[#5E6B76] mb-1.5">
+                GIT BRANCH
+              </label>
+              <Input
+                value={branch}
+                onChange={(e) => setBranch(e.target.value)}
+                placeholder="main"
+                icon={<GitBranch className="w-3.5 h-3.5" />}
+              />
             </div>
-          </div>
 
-          {sourceType === 'git' ? (
-            /* Git Branch Configuration */
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] font-mono uppercase font-semibold text-[#5E6B76] mb-1.5">
-                  GIT BRANCH
-                </label>
-                <Input
-                  value={branch}
-                  onChange={(e) => setBranch(e.target.value)}
-                  placeholder="main"
-                  icon={<GitBranch className="w-3.5 h-3.5" />}
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-mono uppercase font-semibold text-[#5E6B76] mb-1.5">
-                  SPECIFIC COMMIT SHA (OPTIONAL)
-                </label>
-                <Input
-                  value={commitSha}
-                  onChange={(e) => setCommitSha(e.target.value)}
-                  placeholder="HEAD (Latest)"
-                />
-              </div>
-            </div>
-          ) : (
-            /* Container Registry Configuration */
-            <div className="space-y-3 bg-[#F9FBFA] p-3 rounded-[6px] border border-[#CDD4D0]">
-              <div>
-                <label className="block text-[11px] font-mono uppercase font-semibold text-[#5E6B76] mb-1">
-                  IMAGE REPOSITORY URL
-                </label>
-                <input
-                  type="text"
-                  value={imageRepo}
-                  onChange={(e) => setImageRepo(e.target.value)}
-                  placeholder="e.g. ghcr.io/org/service or docker.io/..."
-                  className="w-full h-[32px] px-3 bg-white border border-[#CDD4D0] rounded text-[12px] text-[#101d26] outline-none font-mono"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-[11px] font-mono uppercase font-semibold text-[#5E6B76] mb-1">
-                    IMAGE TAG
-                  </label>
-                  <input
-                    type="text"
-                    value={imageTag}
-                    onChange={(e) => setImageTag(e.target.value)}
-                    placeholder="e.g. v2.1.0 or latest"
-                    className="w-full h-[32px] px-3 bg-white border border-[#CDD4D0] rounded text-[12px] text-[#101d26] outline-none font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-mono uppercase font-semibold text-[#5E6B76] mb-1">
-                    SCAN VERIFICATION
-                  </label>
-                  <div className="h-[32px] px-2.5 bg-emerald-50 border border-emerald-200 rounded flex items-center gap-1.5 text-[11px] text-emerald-800 font-mono">
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>0 Critical CVEs</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Rollout Strategy with Automated Canary Analysis (ACA) */}
-          <div>
-            <label className="block text-[11px] font-mono uppercase font-semibold text-[#5E6B76] mb-1.5">
-              DEPLOYMENT STRATEGY
-            </label>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {[
-                { id: 'canary', label: 'Canary Rollout', desc: '10% Traffic slice + verification' },
-                { id: 'rolling', label: 'Rolling Update', desc: 'Sequential container restart' },
-                { id: 'blue-green', label: 'Blue / Green', desc: 'Instant edge cutover' },
-              ].map((strat) => (
-                <div
-                  key={strat.id}
-                  onClick={() => setStrategy(strat.id)}
-                  className={`p-2.5 rounded-[6px] border cursor-pointer transition-all ${
-                    strategy === strat.id
-                      ? 'border-[#005459] bg-[#E2F0FD]/40 ring-1 ring-[#005459]'
-                      : 'border-[#CDD4D0] bg-[#FFFFFF] hover:bg-[#F9FAF9]'
-                  }`}
+            <div>
+              <label className="block text-[11px] font-mono uppercase font-semibold text-[#5E6B76] mb-1.5">
+                TARGET SERVER
+              </label>
+              <div className="relative">
+                <select
+                  value={selectedTargetId}
+                  onChange={(e) => setSelectedTargetId(e.target.value)}
+                  className="h-[34px] w-full bg-[#FFFFFF] border border-[#CDD4D0] rounded-[6px] px-3 text-[13px] text-[#17202A] focus:outline-none focus:border-[#005459] focus:ring-2 focus:ring-[#005459]/15 cursor-pointer font-medium"
                 >
-                  <div className="text-[12px] font-semibold text-[#17202A] flex items-center justify-between">
-                    <span>{strat.label}</span>
-                    {strategy === strat.id && <Check className="w-3 h-3 text-[#005459]" />}
-                  </div>
-                  <div className="text-[10px] text-[#5E6B76] mt-0.5">{strat.desc}</div>
-                </div>
-              ))}
-            </div>
-
-            {/* Canary Verification Parameters */}
-            {strategy === 'canary' && (
-              <div className="mt-2.5 p-3 rounded-[6px] bg-[#F4F6F5] border border-[#CDD4D0] space-y-2 text-[12px]">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-[#101d26] flex items-center gap-1.5">
-                    <Activity className="w-3.5 h-3.5 text-[#005459]" />
-                    Automated Canary Analysis (ACA)
-                  </span>
-                  <span className="font-mono text-[11px] bg-white px-2 py-0.5 rounded border border-[#CDD4D0] text-[#005459] font-bold">
-                    {canaryPercent}% Initial Slice
-                  </span>
-                </div>
-                <div className="flex items-center gap-4 text-[11px] text-[#565f6b]">
-                  <span>Observation: <strong>5 minutes</strong></span>
-                  <span>Max Error Rate: <strong>&lt; 1.0%</strong></span>
-                </div>
-                <label className="flex items-center gap-2 pt-1 border-t border-[#E2E7E4] cursor-pointer text-[11px] font-medium text-[#101d26]">
-                  <input
-                    type="checkbox"
-                    checked={autoRollbackOnFailure}
-                    onChange={(e) => setAutoRollbackOnFailure(e.target.checked)}
-                    className="rounded text-[#005459] focus:ring-[#005459]"
-                  />
-                  <span>Automatically trigger instant rollback if HTTP 5xx error rate spikes</span>
-                </label>
+                  <option value="">All Project Targets ({projectTargets.length})</option>
+                  {projectTargets.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
               </div>
-            )}
+            </div>
+          </div>
+
+          {/* Execution Pipeline Info */}
+          <div className="p-3 rounded-[6px] bg-[#F4F6F5] border border-[#CDD4D0] flex items-start gap-2.5 text-[11px] text-[#565f6b]">
+            <Terminal className="w-4 h-4 text-[#005459] shrink-0 mt-0.5" />
+            <div className="leading-relaxed">
+              <span className="font-semibold text-[#101d26] block">Git-over-SSH Worker Pipeline</span>
+              Dispatches to the BullMQ worker: fetches <span className="font-mono text-[#101d26]">{branch || 'main'}</span>, injects encrypted target <span className="font-mono text-[#101d26]">.env</span> variables, and runs configured <span className="font-mono text-[#101d26]">preDeploy</span> and <span className="font-mono text-[#101d26]">postDeploy</span> hooks.
+            </div>
           </div>
 
           {/* Modal Actions */}
           <div className="pt-3 border-t border-[#E2E7E4] flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
-            <span className="text-[11px] text-[#565f6b] text-center sm:text-left">
+            <span className="text-[11px] text-[#565f6b] text-center sm:text-left flex items-center gap-1.5 justify-center sm:justify-start">
+              <Server className="w-3.5 h-3.5 text-[#5E6B76]" />
               {isLocked ? (
                 <span className="text-[#C2412D] font-medium">Locked by change freeze</span>
               ) : (
-                'Target will verify reachability'
+                'Queued with per-target lock'
               )}
             </span>
 
@@ -434,7 +294,7 @@ export function DeployModal({
                 type="submit"
                 variant="primary"
                 size="compact"
-                disabled={isLocked || (requiresBypassNote && !emergencyBypassNote.trim())}
+                disabled={isLocked || !selectedProjectId || (requiresBypassNote && !emergencyBypassNote.trim())}
                 icon={<Play className="w-3 h-3 fill-current" />}
                 className="flex-1 sm:flex-initial"
               >
@@ -455,9 +315,9 @@ export function DeployModal({
             setIsPreflightOpen(false)
             executeDispatch(overrideData)
           }}
-          project={projectList.find((p) => p.id === selectedProjectId)}
+          project={selectedProj}
           environment={environment}
-          commitSha={commitSha || 'HEAD'}
+          commitSha="HEAD"
         />
       )}
     </div>

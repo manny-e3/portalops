@@ -525,7 +525,7 @@ export function ProjectDetailView() {
 
     // If already approved through approval gate, bypass diff modal and execute immediately
     if (approved) {
-      executeDeploy(targetId, true)
+      executeDeploy(targetId, true, overrideData?.emergencyBypass ? overrideData.bypassReason : null)
       return
     }
 
@@ -538,7 +538,7 @@ export function ProjectDetailView() {
   }
 
   // Step 2: Real API deployment trigger — executed after diff review or approval sign-off
-  const executeDeploy = async (targetId = null, approved = false) => {
+  const executeDeploy = async (targetId = null, approved = false, emergencyBypass = null) => {
     if (!canDeploy) return
 
     // Check if target requires approval gate sign-off
@@ -560,9 +560,13 @@ export function ProjectDetailView() {
 
     try {
       const idToDeploy = project?.id || projectId
+      const payload = {
+        ...(targetId ? { targetIds: [targetId] } : {}),
+        ...(emergencyBypass ? { emergencyBypass } : {}),
+      }
       const res = await api(`/projects/${idToDeploy}/deploy`, {
         method: 'POST',
-        body: targetId ? { targetIds: [targetId] } : {}
+        body: payload
       })
       const started = res?.started?.[0] || (Array.isArray(res) ? res[0] : res)
       if (started && started.id) {

@@ -101,8 +101,7 @@ export function FreezeWindowsManager() {
     }
 
     setSaving(true)
-    const newWindow = {
-      id: 'freeze_' + Math.random().toString(36).substring(2, 9),
+    const payload = {
       name: name.trim(),
       reason: reason.trim() || 'Scheduled change control policy',
       environment,
@@ -110,23 +109,22 @@ export function FreezeWindowsManager() {
       endsAt: new Date(endsAt).toISOString(),
       enabled: true,
       allowedRoles: ['ADMIN'],
-      createdAt: new Date().toISOString()
     }
 
     try {
-      await api('/governance/freeze-windows', {
+      const created = await api('/governance/freeze-windows', {
         method: 'POST',
-        body: newWindow
-      }).catch(() => null)
+        body: payload
+      })
 
-      const updated = [newWindow, ...windows]
+      const updated = [created, ...windows]
       setWindows(updated)
       setStoredFreezeWindows(updated)
 
       showToast({
         type: 'success',
         title: 'Freeze Window Established',
-        message: `Deployment freeze "${newWindow.name}" has been registered.`
+        message: `Deployment freeze "${created.name}" has been registered.`
       })
 
       setIsCreateOpen(false)
@@ -142,6 +140,7 @@ export function FreezeWindowsManager() {
   }
 
   const handleToggleEnabled = async (win) => {
+    const prev = windows
     const updated = windows.map((w) => (w.id === win.id ? { ...w, enabled: !w.enabled } : w))
     setWindows(updated)
     setStoredFreezeWindows(updated)
@@ -150,7 +149,7 @@ export function FreezeWindowsManager() {
       await api(`/governance/freeze-windows/${win.id}`, {
         method: 'PATCH',
         body: { enabled: !win.enabled }
-      }).catch(() => null)
+      })
 
       showToast({
         type: 'info',
@@ -158,20 +157,25 @@ export function FreezeWindowsManager() {
         message: `"${win.name}" is now ${!win.enabled ? 'enforcing change lockouts' : 'paused'}.`
       })
     } catch (err) {
-      console.error('Failed to update freeze status:', err)
+      setWindows(prev)
+      setStoredFreezeWindows(prev)
+      showToast({ type: 'error', title: 'Update Failed', message: err.message })
     }
   }
 
   const handleDelete = async (id) => {
+    const prev = windows
     const updated = windows.filter((w) => w.id !== id)
     setWindows(updated)
     setStoredFreezeWindows(updated)
 
     try {
-      await api(`/governance/freeze-windows/${id}`, { method: 'DELETE' }).catch(() => null)
+      await api(`/governance/freeze-windows/${id}`, { method: 'DELETE' })
       showToast({ type: 'info', title: 'Window Removed', message: 'Freeze window has been deleted.' })
     } catch (err) {
-      console.error('Failed to delete freeze window:', err)
+      setWindows(prev)
+      setStoredFreezeWindows(prev)
+      showToast({ type: 'error', title: 'Delete Failed', message: err.message })
     }
   }
 
