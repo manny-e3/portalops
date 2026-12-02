@@ -7,8 +7,6 @@ import {
   Server,
   FolderGit2,
   MoreHorizontal,
-  Play,
-  RotateCcw,
   Globe,
   Zap,
   Lock,
@@ -33,7 +31,6 @@ export function ProjectsView({ onNewProject }) {
   const navigate = useNavigate()
   const { role } = useAuth()
   const canManage = can(role, 'projects:manage')
-  const canDeploy = can(role, 'deploy:create')
 
   const [searchQuery, setSearchQuery] = useState('')
   const [filterTab, setFilterTab] = useState('All')
@@ -350,66 +347,6 @@ export function ProjectsView({ onNewProject }) {
                     </span>
                   )}
                 </div>
-              </div>
-
-              {/* Bottom Row: Status, Author, and Action Button */}
-              <div className="mt-5 pt-3.5 border-t border-[#E2E7E4] flex items-center justify-between">
-                {/* Left Telemetry info */}
-                <div className="text-[12px] leading-tight">
-                  <div className="flex items-center gap-1.5">
-                    <span
-                      className={`w-2 h-2 rounded-full shrink-0 ${p.status === 'failed'
-                        ? 'bg-[#C2412D]'
-                        : p.status === 'unbuilt'
-                          ? 'bg-[#8F9CA7]'
-                          : 'bg-[#2E8B57]'
-                        }`}
-                    />
-                    {p.lastCommit && (
-                      <span
-                        className={`font-mono font-bold ${p.status === 'failed' ? 'text-[#C2412D]' : 'text-[#101d26]'
-                          }`}
-                      >
-                        {p.lastCommit}
-                      </span>
-                    )}
-                    <span className="text-[#565f6b]">{p.lastCommit ? `· ${p.lastDeployTime}` : p.lastDeployTime}</span>
-                  </div>
-                  <div className="text-[#565f6b] text-[11px] mt-0.5">
-                    {p.status === 'unbuilt' || p.status === 'failed'
-                      ? p.author
-                      : `by ${p.author}`}
-                  </div>
-                </div>
-
-                {/* Right Action Button */}
-                {canDeploy && (
-                  p.status === 'failed' ? (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        navigate(`/projects/${p.id || p.name}`)
-                      }}
-                      className="h-[28px] px-3 rounded-[6px] bg-[#FAEBE9] hover:bg-[#F8DFDC] border border-[#F1B5AC] text-[12px] font-medium text-[#C2412D] flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      <span>Retry</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        navigate(`/projects/${p.id || p.name}`)
-                      }}
-                      className="h-[28px] px-3 rounded-[6px] bg-[#FFFFFF] hover:bg-[#F4F6F5] border border-[#CDD4D0] text-[12px] font-medium text-[#101d26] flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
-                    >
-                      <Play className="w-3 h-3 fill-current text-[#565f6b]" />
-                      <span>Deploy</span>
-                    </button>
-                  )
-                )}
               </div>
             </div>
           ))}
