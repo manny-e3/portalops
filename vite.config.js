@@ -65,8 +65,11 @@ export default defineConfig(({ mode }) => {
   const proxyTarget = env.VITE_PROXY_TARGET || 'http://localhost:9000'
 
   // Default to '/' base for standard root deployment, allow override via VITE_ROUTER_BASE
-  const rawBase = env.VITE_ROUTER_BASE || '/'
-  const base = rawBase === '/' ? '/' : (rawBase.endsWith('/') ? rawBase : `${rawBase}/`)
+  const rawBase = (process.env.VITE_ROUTER_BASE ?? env.VITE_ROUTER_BASE ?? '/').trim()
+  const base =
+    !rawBase || rawBase === '/'
+      ? '/'
+      : `${rawBase.startsWith('/') ? '' : '/'}${rawBase.replace(/\/+$/, '')}/`
 
   return {
     base,
