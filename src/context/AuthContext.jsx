@@ -70,6 +70,12 @@ export function AuthProvider({ children }) {
       }
     }
 
+    // Skip /auth/me check while completing an OAuth callback so a 401 doesn't race and clear the new session
+    if (window.location.pathname.includes('/auth/callback')) {
+      setLoading(false)
+      return
+    }
+
     checkCurrentSession()
     return () => {
       isMounted = false
@@ -136,6 +142,7 @@ export function AuthProvider({ children }) {
       isEmailVerified: loggedInUser.isEmailVerified ?? true,
     }
     setUser(formatted)
+    setLoading(false)
     localStorage.removeItem('deploy_portal_logged_out')
     localStorage.setItem('deploy_portal_user', JSON.stringify(formatted))
     connectSocket()
