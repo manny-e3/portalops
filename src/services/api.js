@@ -7,6 +7,7 @@ const RAW_URL = (
 )?.trim();
 const CLEAN_URL = RAW_URL ? RAW_URL.replace(/\/api(\/v1)?\/?$/, '').replace(/\/$/, '') : '';
 const BASE = CLEAN_URL ? `${CLEAN_URL}/api/v1` : '/api/v1';
+export const API_BASE = BASE;
 const WRITE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 export class ApiError extends Error {

@@ -263,7 +263,15 @@ export function ProfileView() {
             <div className="relative">
               <div className="w-16 h-16 rounded-full bg-[#E2F0FD] dark:bg-[#005459] border-2 border-zinc-200 dark:border-zinc-700 flex items-center justify-center text-[#005459] dark:text-white font-bold text-[22px] font-mono shadow-xs overflow-hidden">
                 {user?.avatar && user.avatar !== '/avatar.jpg' ? (
-                  <img src={user.avatar} alt={user.name} className="w-full h-full object-cover" />
+                  <img
+                    src={user.avatar}
+                    alt={user.name}
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      e.currentTarget.src = '/avatar.jpg'
+                    }}
+                    className="w-full h-full object-cover"
+                  />
                 ) : (
                   (user?.name || user?.email || 'User').slice(0, 2).toUpperCase()
                 )}

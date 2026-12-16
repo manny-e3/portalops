@@ -96,19 +96,6 @@ export function AuthSidePanel() {
           </div>
         </div>
       </div>
-
-      {/* Bottom Trust & Compliance Footer */}
-      <div className="relative z-10 pt-6 border-t border-white/10 flex items-center justify-between text-xs text-zinc-400 font-mono">
-        <div className="flex items-center gap-2">
-          <span>AES-256-GCM Encrypted</span>
-          <span>•</span>
-          <span>Zero Root Storage</span>
-        </div>
-        <div className="flex items-center gap-1.5 text-[#00DF8F] font-sans text-xs font-medium">
-          <span className="w-2 h-2 rounded-full bg-[#00DF8F] animate-pulse" />
-          <span>All Systems Operational</span>
-        </div>
-      </div>
     </div>
   )
 }

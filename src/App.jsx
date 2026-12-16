@@ -17,6 +17,7 @@ import {
   ProfileView,
   SignIn,
   Register,
+  AuthCallback,
   ConfirmEmail,
   ConfirmEmailPending,
   ForgotPassword,
@@ -74,6 +75,7 @@ export default function App() {
             <Route path="/contact" element={<ContactView />} />
             <Route path="/login" element={<SignIn />} />
             <Route path="/register" element={<Register />} />
+            <Route path="/auth/callback" element={<AuthCallback />} />
             <Route path="/terms" element={<TermsOfService />} />
             <Route path="/terms-of-service" element={<TermsOfService />} />
             <Route path="/privacy" element={<PrivacyPolicy />} />

@@ -47,7 +47,7 @@ export function AuthProvider({ children }) {
         if (me && isMounted) {
           const formatted = {
             ...me,
-            avatar: me.avatar || '/avatar.jpg',
+            avatar: me.avatarUrl || me.avatar || '/avatar.jpg',
             roleTitle: me.roleTitle || (me.role === 'ADMIN' ? 'Staff Platform Eng' : me.role),
             isEmailVerified: me.isEmailVerified ?? true,
             notifyDeployFailures: me.notifyDeployFailures ?? true,
@@ -91,7 +91,7 @@ export function AuthProvider({ children }) {
         if (loggedInUser) {
           const formatted = {
             ...loggedInUser,
-            avatar: loggedInUser.avatar || '/avatar.jpg',
+            avatar: loggedInUser.avatarUrl || loggedInUser.avatar || '/avatar.jpg',
             roleTitle: loggedInUser.roleTitle || (loggedInUser.role === 'ADMIN' ? 'Staff Platform Eng' : loggedInUser.role),
             isEmailVerified: loggedInUser.isEmailVerified ?? true,
           }
@@ -117,6 +117,32 @@ export function AuthProvider({ children }) {
 
     throw new Error('Email and password are required.')
   }
+
+  const loginWithOAuthCode = async (provider, code) => {
+    const endpoint = provider === 'github' ? '/auth/github/exchange' : '/auth/google/exchange'
+    const loggedInUser = await api(endpoint, {
+      method: 'POST',
+      body: { code },
+    })
+
+    if (!loggedInUser) {
+      throw new Error(`Failed to complete ${provider === 'github' ? 'GitHub' : 'Google'} sign-in.`)
+    }
+
+    const formatted = {
+      ...loggedInUser,
+      avatar: loggedInUser.avatarUrl || loggedInUser.avatar || '/avatar.jpg',
+      roleTitle: loggedInUser.roleTitle || (loggedInUser.role === 'ADMIN' ? 'Staff Platform Eng' : loggedInUser.role),
+      isEmailVerified: loggedInUser.isEmailVerified ?? true,
+    }
+    setUser(formatted)
+    localStorage.removeItem('deploy_portal_logged_out')
+    localStorage.setItem('deploy_portal_user', JSON.stringify(formatted))
+    connectSocket()
+    return formatted
+  }
+
+  const loginWithGoogleCode = (code) => loginWithOAuthCode('google', code)
 
   const register = async ({ name, email, password, organizationName }) => {
     const cleanEmail = email.toLowerCase().trim()
@@ -151,7 +177,7 @@ export function AuthProvider({ children }) {
       if (res) {
         const formatted = {
           ...res,
-          avatar: res.avatar || '/avatar.jpg',
+          avatar: res.avatarUrl || res.avatar || '/avatar.jpg',
           role: res.role || assignedRole,
           roleTitle: res.roleTitle || (res.role === 'ADMIN' ? 'Super Admin & Owner' : assignedTitle),
           isSuperAdmin: res.role === 'ADMIN' || isFirstUser,
@@ -224,7 +250,7 @@ export function AuthProvider({ children }) {
       if (res) {
         const formatted = {
           ...res,
-          avatar: res.avatar || '/avatar.jpg',
+          avatar: res.avatarUrl || res.avatar || '/avatar.jpg',
           role: res.role || assignedRole,
           roleTitle: res.roleTitle || (assignedRole === 'ADMIN' ? 'Platform Admin' : assignedRole === 'VIEWER' ? 'Telemetry Observer' : 'Platform Deployer'),
           isSuperAdmin: false,
@@ -386,7 +412,7 @@ export function AuthProvider({ children }) {
         ...(user || {}),
         ...res,
         isEmailVerified: true,
-        avatar: res.avatar || user?.avatar || '/avatar.jpg',
+        avatar: res.avatarUrl || res.avatar || user?.avatar || '/avatar.jpg',
         roleTitle: res.roleTitle || user?.roleTitle || (res.role === 'ADMIN' ? 'Super Admin & Owner' : 'Platform Deployer'),
       }
       setUser(formatted)
@@ -420,6 +446,8 @@ export function AuthProvider({ children }) {
         login,
         register,
         confirmEmail,
+        loginWithOAuthCode,
+        loginWithGoogleCode,
         resendConfirmation,
         acceptInvite,
         onboardMembers,

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
+import { API_BASE } from '../services/api'
 import {
   AlertCircle,
   Eye,
@@ -138,12 +139,16 @@ export function Register() {
     }
   }
 
-  const handleOAuthNotice = (provider) => {
+  const handleGoogleLogin = () => {
     setErrorMessage(null)
     setEmailError(null)
-    setName(`${provider} Developer`)
-    setOrganizationName(`${provider} Workspace`)
-    setEmail(`dev@${provider.toLowerCase()}.com`)
+    window.location.href = `${API_BASE}/auth/google`
+  }
+
+  const handleGitHubLogin = () => {
+    setErrorMessage(null)
+    setEmailError(null)
+    window.location.href = `${API_BASE}/auth/github`
   }
 
   return (
@@ -401,56 +406,22 @@ export function Register() {
               </form>
 
               {/* Or sign up via Divider */}
-              {/* <div className="relative my-6">
+              <div className="relative my-6">
                 <div className="absolute inset-0 flex items-center">
                   <div className="w-full border-t border-zinc-200 dark:border-zinc-800" />
                 </div>
                 <div className="relative flex justify-center text-xs text-zinc-500 dark:text-zinc-400">
                   <span className="bg-white dark:bg-[#0D1117] px-3 font-medium">
-                    Or sign up via
+                    Or sign up with
                   </span>
                 </div>
-              </div> */}
+              </div>
 
-              {/* 2x2 SSO Buttons Grid */}
-              {/* <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 gap-3">
                 <button
                   type="button"
-                  onClick={() => handleOAuthNotice('GitHub')}
-                  className="h-10 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-xs font-semibold text-zinc-800 dark:text-zinc-200 flex items-center justify-center gap-2.5 transition-colors cursor-pointer shadow-2xs"
-                >
-                  <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
-                    <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z" />
-                  </svg>
-                  <span>GitHub</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleOAuthNotice('Bitbucket')}
-                  className="h-10 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-xs font-semibold text-zinc-800 dark:text-zinc-200 flex items-center justify-center gap-2.5 transition-colors cursor-pointer shadow-2xs"
-                >
-                  <svg className="w-4 h-4 fill-[#2684FF]" viewBox="0 0 24 24">
-                    <path d="M.778 1.213a.77.77 0 00-.77.874l3.188 19.98c.065.41.419.714.834.714h15.932c.389 0 .727-.266.818-.646L23.992 2.087a.77.77 0 00-.77-.874H.778zm13.67 13.914H9.558L8.27 8.358h7.458l-1.28 6.769z" />
-                  </svg>
-                  <span>Bitbucket</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleOAuthNotice('GitLab')}
-                  className="h-10 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-xs font-semibold text-zinc-800 dark:text-zinc-200 flex items-center justify-center gap-2.5 transition-colors cursor-pointer shadow-2xs"
-                >
-                  <svg className="w-4 h-4 fill-[#FC6D26]" viewBox="0 0 24 24">
-                    <path d="M23.955 13.587l-1.342-4.135-2.664-8.189c-.135-.423-.73-.423-.867 0L16.418 9.45H7.582L4.918 1.263c-.136-.423-.731-.423-.867 0L1.387 9.452.045 13.587a.837.837 0 00.3.923l11.655 8.468 11.655-8.468a.837.837 0 00.3-.923" />
-                  </svg>
-                  <span>GitLab</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleOAuthNotice('Google')}
-                  className="h-10 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-xs font-semibold text-zinc-800 dark:text-zinc-200 flex items-center justify-center gap-2.5 transition-colors cursor-pointer shadow-2xs"
+                  onClick={handleGoogleLogin}
+                  className="h-11 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-xs font-semibold text-zinc-800 dark:text-zinc-200 flex items-center justify-center gap-2.5 transition-colors cursor-pointer shadow-2xs"
                 >
                   <svg className="w-4 h-4" viewBox="0 0 24 24">
                     <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
@@ -460,7 +431,18 @@ export function Register() {
                   </svg>
                   <span>Google</span>
                 </button>
-              </div> */}
+
+                <button
+                  type="button"
+                  onClick={handleGitHubLogin}
+                  className="h-11 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-xs font-semibold text-zinc-800 dark:text-zinc-200 flex items-center justify-center gap-2.5 transition-colors cursor-pointer shadow-2xs"
+                >
+                  <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
+                    <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z" />
+                  </svg>
+                  <span>GitHub</span>
+                </button>
+              </div>
             </>
           )}
         </div>

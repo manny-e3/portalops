@@ -21,6 +21,7 @@ import {
   Globe
 } from 'lucide-react'
 import { api } from '../services/api'
+import { GitHubRepoPicker } from '../components/GitHubRepoPicker'
 
 export const FRAMEWORKS = [
   {
@@ -373,6 +374,20 @@ export function CreateProjectView() {
                   </div>
                 )}
               </div>
+
+              {/* GitHub Repository Importer */}
+              <GitHubRepoPicker
+                selectedRepoUrl={repoUrl}
+                onSelectRepo={(repo) => {
+                  setProjectName(repo.name)
+                  setRepoUrl(repo.cloneUrl)
+                  setDefaultBranch(repo.defaultBranch || 'main')
+                  setNameError(null)
+                  setRepoError(null)
+                  setSubmitError(null)
+                  setIsRepoVerified(false)
+                }}
+              />
 
               {/* Project Name & Default Branch */}
               <div className="grid grid-cols-1 md:grid-cols-12 gap-4">

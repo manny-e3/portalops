@@ -165,6 +165,12 @@ export function DashboardSidebar({ isMobileOpen = false, onCloseMobile }) {
               <img
                 src={user?.avatar || '/avatar.jpg'}
                 alt={user?.name || 'User'}
+                referrerPolicy="no-referrer"
+                onError={(e) => {
+                  if (e.currentTarget.src !== `${window.location.origin}/avatar.jpg`) {
+                    e.currentTarget.src = '/avatar.jpg'
+                  }
+                }}
                 className="w-8 h-8 rounded-full object-cover border border-slate-600 shrink-0 group-hover:border-teal-400 transition-colors"
               />
               {isSuperAdmin && (
