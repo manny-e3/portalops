@@ -22,8 +22,17 @@ export function ToastProvider({ children }) {
     return id
   }, [removeToast])
 
+  // Shorthand used across the app: addToast({ title, desc, type }), or the older addToast(type, message).
+  const addToast = useCallback(
+    (arg, message) =>
+      typeof arg === 'string'
+        ? showToast({ type: arg, title: message })
+        : showToast({ type: arg?.type, title: arg?.title, message: arg?.desc ?? arg?.message, duration: arg?.duration }),
+    [showToast],
+  )
+
   return (
-    <ToastContext.Provider value={{ showToast, removeToast }}>
+    <ToastContext.Provider value={{ showToast, addToast, removeToast }}>
       {children}
       {/* Toast Container */}
       <div className="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-md w-full pointer-events-none select-none">
@@ -115,6 +124,7 @@ export function useToast() {
   if (!ctx) {
     return {
       showToast: () => {},
+      addToast: () => {},
       removeToast: () => {},
     }
   }

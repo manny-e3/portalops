@@ -3,12 +3,14 @@ import { useNavigate, useSearchParams, Link } from 'react-router-dom'
 import { AlertCircle, Loader2 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { SlipwayLogo } from '../components/SlipwayLogo'
+import { MfaCodeForm } from '../components/MfaCodeForm'
 
 export function AuthCallback() {
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
-  const { loginWithOAuthCode } = useAuth()
+  const { loginWithOAuthCode, verifyMfa } = useAuth()
   const [error, setError] = useState(null)
+  const [mfaToken, setMfaToken] = useState(null)
   const startedRef = useRef(false)
   const provider = searchParams.get('provider') === 'github' ? 'github' : 'google'
   const providerLabel = provider === 'github' ? 'GitHub' : 'Google'
@@ -30,8 +32,9 @@ export function AuthCallback() {
     }
 
     loginWithOAuthCode(provider, code)
-      .then(() => {
-        navigate('/dashboard', { replace: true })
+      .then((result) => {
+        if (result?.mfaRequired) setMfaToken(result.mfaToken)
+        else navigate('/dashboard', { replace: true })
       })
       .catch((err) => {
         setError(err?.message || `Unable to complete ${providerLabel} sign-in. Please try again.`)
@@ -45,7 +48,21 @@ export function AuthCallback() {
         <span className="font-bold text-xl tracking-tight">PortalOps</span>
       </div>
 
-      {error ? (
+      {mfaToken && !error ? (
+        <div className="w-full max-w-sm p-6 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60">
+          <MfaCodeForm
+            onSubmit={async (code) => {
+              try {
+                await verifyMfa(mfaToken, code)
+                navigate('/dashboard', { replace: true })
+              } catch (err) {
+                if (err?.code === 'MFA_CHALLENGE_EXPIRED' || err?.status === 429) setError(err.message)
+                else throw err
+              }
+            }}
+          />
+        </div>
+      ) : error ? (
         <div className="w-full max-w-md p-5 rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 text-center space-y-4">
           <div className="flex items-center justify-center gap-2 text-rose-700 dark:text-rose-400 text-sm font-medium">
             <AlertCircle className="w-4 h-4 shrink-0" />

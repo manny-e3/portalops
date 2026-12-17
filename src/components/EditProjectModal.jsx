@@ -1,7 +1,11 @@
 import { useState, useEffect } from 'react'
-import { X, FolderGit2, GitBranch, Edit3, AlertCircle, Loader2, Check, Globe } from 'lucide-react'
+import { Save } from 'lucide-react'
 import { api } from '../services/api'
+import { Modal, Button, Alert, Field, inputClass, selectClass } from './app/ui'
 
+// The API stores name, repository, default branch and auto-deploy. The public URL and the
+// framework are kept in this browser only (they choose the "Open site" link and which
+// environment tools are shown), so the form says so.
 export function EditProjectModal({ isOpen, onClose, project, onProjectUpdated }) {
   const [name, setName] = useState('')
   const [repoUrl, setRepoUrl] = useState('')
@@ -11,309 +15,156 @@ export function EditProjectModal({ isOpen, onClose, project, onProjectUpdated })
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState(null)
   const [fieldErrors, setFieldErrors] = useState({})
-  const [success, setSuccess] = useState(false)
 
   useEffect(() => {
     if (project && isOpen) {
       setName(project.name || '')
       setRepoUrl(project.repoUrl || project.repo || '')
       setDefaultBranch(project.defaultBranch || project.branch || 'main')
-      const storedUrl = localStorage.getItem(`project_url_${project.id}`) || project.url || project.projectUrl || ''
-      setUrl(storedUrl)
-      const storedFramework =
-        localStorage.getItem(`project_framework_${project.id}`) ||
-        project.framework ||
-        (project.name?.toLowerCase().includes('laravel') || project.repoUrl?.toLowerCase().includes('laravel') || project.repoUrl?.toLowerCase().includes('kensite')
-          ? 'laravel'
-          : project.name?.toLowerCase().includes('node') || project.repoUrl?.toLowerCase().includes('node')
-          ? 'node'
-          : 'react')
-      setFramework(storedFramework)
+      setUrl(localStorage.getItem(`project_url_${project.id}`) || project.url || '')
+      setFramework(localStorage.getItem(`project_framework_${project.id}`) || project.framework || 'react')
       setError(null)
       setFieldErrors({})
-      setSuccess(false)
     }
   }, [project, isOpen])
 
   if (!isOpen || !project) return null
 
+  const clearField = (key) => fieldErrors[key] && setFieldErrors((prev) => ({ ...prev, [key]: null }))
+
   const handleSubmit = async (e) => {
     e.preventDefault()
     setError(null)
     setFieldErrors({})
-    setSuccess(false)
 
-    if (!name.trim()) {
-      setFieldErrors({ name: 'Project name is required.' })
-      setError('Project name is required.')
-      return
-    }
-
-    if (!repoUrl.trim()) {
-      setFieldErrors({ repoUrl: 'Git repository URL is required.' })
-      setError('Git repository URL is required.')
-      return
-    }
+    if (!name.trim()) return setFieldErrors({ name: 'Enter a project name.' })
+    if (!repoUrl.trim()) return setFieldErrors({ repoUrl: 'Enter the repository URL.' })
 
     let cleanRepoUrl = repoUrl.trim().replace(/^["']+|["']+$/g, '')
     const strippedProtocol = cleanRepoUrl.replace(/^https?:\/\//i, '')
-    if (strippedProtocol.startsWith('github_pat_') || strippedProtocol.startsWith('ghp_') || strippedProtocol.startsWith('glpat-')) {
-      if (!cleanRepoUrl.includes('@github.com') && !cleanRepoUrl.includes('@gitlab.com') && !cleanRepoUrl.includes('@bitbucket.org')) {
-        setFieldErrors({ repoUrl: 'This is an access token without a repository path. Use: https://<token>@github.com/<owner>/<repo>.git' })
-        setError('You entered an access token without a repository URL. Format: https://<token>@github.com/<owner>/<repo>.git')
-        return
-      }
+    if (/^(github_pat_|ghp_|glpat-)/.test(strippedProtocol) && !/@(github\.com|gitlab\.com|bitbucket\.org)/.test(cleanRepoUrl)) {
+      return setFieldErrors({ repoUrl: 'This looks like an access token on its own. Use https://<token>@github.com/<owner>/<repo>.git' })
     }
-    if (!cleanRepoUrl.startsWith('http://') && !cleanRepoUrl.startsWith('https://') && !cleanRepoUrl.startsWith('git@') && !cleanRepoUrl.startsWith('ssh://')) {
-      if (cleanRepoUrl.includes('github.com') || cleanRepoUrl.includes('gitlab.com') || cleanRepoUrl.includes('bitbucket.org') || cleanRepoUrl.includes('@')) {
-        cleanRepoUrl = `https://${cleanRepoUrl}`
-      }
+    if (!/^(https?:\/\/|git@|ssh:\/\/)/.test(cleanRepoUrl) && /github\.com|gitlab\.com|bitbucket\.org|@/.test(cleanRepoUrl)) {
+      cleanRepoUrl = `https://${cleanRepoUrl}`
     }
 
     setIsSubmitting(true)
-
     try {
-      if (url.trim()) {
-        localStorage.setItem(`project_url_${project.id}`, url.trim())
-      } else {
-        localStorage.removeItem(`project_url_${project.id}`)
-      }
+      if (url.trim()) localStorage.setItem(`project_url_${project.id}`, url.trim())
+      else localStorage.removeItem(`project_url_${project.id}`)
+      if (framework) localStorage.setItem(`project_framework_${project.id}`, framework)
 
-      if (framework) {
-        localStorage.setItem(`project_framework_${project.id}`, framework)
-      }
-
-      // Backend project schema strictly expects name, repoUrl, defaultBranch, autoDeploy
-      const payload = {
-        name: name.trim(),
-        repoUrl: cleanRepoUrl,
-        defaultBranch: defaultBranch.trim() || 'main',
-        autoDeploy: false,
-      }
-
-      const updated = await api(`/projects/${project.id}`, {
-        method: 'PATCH',
-        body: payload,
-      })
-
-      setSuccess(true)
-      if (onProjectUpdated) {
-        onProjectUpdated({ ...(updated || project), ...payload, framework, url: url.trim() || null })
-      }
-      setTimeout(() => {
-        onClose()
-      }, 500)
+      // Only fields the API stores. autoDeploy is left as it is (it has its own switch).
+      const payload = { name: name.trim(), repoUrl: cleanRepoUrl, defaultBranch: defaultBranch.trim() || 'main' }
+      const updated = await api(`/projects/${project.id}`, { method: 'PATCH', body: payload })
+      onProjectUpdated?.({ ...(updated || project), ...payload, framework, url: url.trim() || null })
+      onClose()
     } catch (err) {
-      console.error('Failed to update project:', err)
-      if (err.details?.fields && Array.isArray(err.details.fields)) {
+      if (Array.isArray(err.details?.fields)) {
         const mapped = {}
         for (const f of err.details.fields) {
           const key = f.field.replace(/^(body|query|params)\./, '')
           if (key) mapped[key] = f.message
         }
         setFieldErrors(mapped)
-        const fieldMsgs = Object.entries(mapped)
-          .map(([k, msg]) => `${k.toUpperCase()}: ${msg}`)
-          .join(' • ')
-        setError(fieldMsgs || err.message || 'Validation failed. Please check the highlighted fields.')
-      } else {
-        setError(err.message || 'Failed to update project. Please check your inputs.')
       }
+      setError(err.message || 'The project could not be saved.')
     } finally {
       setIsSubmitting(false)
     }
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#101d26]/50 backdrop-blur-xs select-none animate-in fade-in duration-150">
-      <div className="w-full max-w-[520px] bg-[#FFFFFF] border border-[#CDD4D0] rounded-[8px] overflow-hidden shadow-xl">
-        {/* Header */}
-        <div className="h-[48px] px-6 border-b border-[#E2E7E4] flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-7 h-7 rounded-[6px] bg-[#E2F0FD] text-[#005459] flex items-center justify-center">
-              <Edit3 className="w-4 h-4 stroke-[2.5]" />
-            </div>
-            <div>
-              <h3 className="text-[15px] font-bold text-[#101d26] tracking-tight">
-                Edit Project
-              </h3>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-7 h-7 rounded-[4px] text-[#565f6b] hover:text-[#101d26] hover:bg-[#F4F6F5] flex items-center justify-center cursor-pointer transition-colors"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+    <Modal
+      open
+      onClose={isSubmitting ? undefined : onClose}
+      title="Edit project"
+      footer={
+        <>
+          <Button onClick={onClose} disabled={isSubmitting}>
+            Cancel
+          </Button>
+          <Button type="submit" form="edit-project-form" tone="primary" icon={Save} loading={isSubmitting}>
+            {isSubmitting ? 'Saving…' : 'Save changes'}
+          </Button>
+        </>
+      }
+    >
+      <form id="edit-project-form" onSubmit={handleSubmit} className="space-y-4" noValidate>
+        {error && <Alert tone="err">{error}</Alert>}
 
-        {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
-          {error && (
-            <div className="p-3 bg-[#FAEBE9] border border-[#F1B5AC] rounded-[6px] flex items-center gap-2 text-[#C2412D] text-[12px]">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
-
-          {success && (
-            <div className="p-3 bg-[#EAF5EE] border border-[#B8E0C5] rounded-[6px] flex items-center gap-2 text-[#2E8B57] text-[12px]">
-              <Check className="w-4 h-4 shrink-0" />
-              <span>Project updated successfully.</span>
-            </div>
-          )}
-
-          {/* Project Name */}
-          <div>
-            <label className="block text-[11px] font-mono uppercase tracking-wider font-semibold text-[#565f6b] mb-1">
-              PROJECT NAME <span className="text-[#C2412D]">*</span>
-            </label>
+        <Field label="Project name" error={fieldErrors.name}>
+          {(id, describedBy, invalid) => (
             <input
-              type="text"
+              id={id}
+              aria-describedby={describedBy}
+              aria-invalid={invalid}
               value={name}
               onChange={(e) => {
                 setName(e.target.value)
-                if (fieldErrors.name) setFieldErrors((prev) => ({ ...prev, name: null }))
+                clearField('name')
               }}
-              placeholder="e.g. checkout-service"
-              className={`w-full h-[36px] px-3 bg-[#FFFFFF] border rounded-[6px] text-[13px] text-[#101d26] outline-none transition-colors ${
-                fieldErrors.name
-                  ? 'border-[#C2412D] bg-[#FFF8F7] focus:ring-2 focus:ring-[#C2412D]/20'
-                  : 'border-[#CDD4D0] focus:border-[#005459] focus:ring-2 focus:ring-[#005459]/15'
-              }`}
-              required
+              placeholder="checkout-service"
+              className={inputClass}
             />
-            {fieldErrors.name && (
-              <p className="text-[11px] text-[#C2412D] mt-1 flex items-center gap-1 font-mono">
-                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                <span>{fieldErrors.name}</span>
-              </p>
+          )}
+        </Field>
+
+        <Field label="Repository URL" error={fieldErrors.repoUrl} hint="HTTPS or SSH. For a private repository over HTTPS, include a read-only token.">
+          {(id, describedBy, invalid) => (
+            <input
+              id={id}
+              aria-describedby={describedBy}
+              aria-invalid={invalid}
+              value={repoUrl}
+              onChange={(e) => {
+                setRepoUrl(e.target.value)
+                clearField('repoUrl')
+              }}
+              placeholder="https://github.com/acme/checkout-service.git"
+              className={`${inputClass} font-mono text-[13px]`}
+              spellCheck={false}
+            />
+          )}
+        </Field>
+
+        <Field label="Default branch" error={fieldErrors.defaultBranch} hint="Targets without their own branch deploy this one.">
+          {(id, describedBy, invalid) => (
+            <input
+              id={id}
+              aria-describedby={describedBy}
+              aria-invalid={invalid}
+              value={defaultBranch}
+              onChange={(e) => {
+                setDefaultBranch(e.target.value)
+                clearField('defaultBranch')
+              }}
+              placeholder="main"
+              className={`${inputClass} font-mono text-[13px]`}
+              spellCheck={false}
+            />
+          )}
+        </Field>
+
+        <div className="grid sm:grid-cols-2 gap-4">
+          <Field label="Framework" hint="Saved in this browser. Picks the env template and Laravel tools.">
+            {(id, describedBy) => (
+              <select id={id} aria-describedby={describedBy} value={framework} onChange={(e) => setFramework(e.target.value)} className={selectClass}>
+                <option value="react">Static site or SPA</option>
+                <option value="laravel">Laravel / PHP</option>
+                <option value="node">Node.js</option>
+                <option value="custom">Other</option>
+              </select>
             )}
-          </div>
-
-          {/* Project Framework */}
-          <div>
-            <label className="block text-[11px] font-mono uppercase tracking-wider font-semibold text-[#565f6b] mb-1">
-              PROJECT FRAMEWORK / ARCHITECTURE
-            </label>
-            <select
-              value={framework}
-              onChange={(e) => setFramework(e.target.value)}
-              className="w-full h-[36px] px-3 bg-[#FFFFFF] border border-[#CDD4D0] rounded-[6px] text-[13px] text-[#101d26] outline-none focus:border-[#005459] focus:ring-2 focus:ring-[#005459]/15"
-            >
-              <option value="react">React.js / Vite SPA (Single Page App)</option>
-              <option value="laravel">Laravel / PHP (Fullstack &amp; Migrations)</option>
-              <option value="node">Node.js / Express (Backend Service)</option>
-              <option value="custom">Custom / Static (Universal)</option>
-            </select>
-            <p className="text-[11px] text-[#565f6b] mt-1">
-              Adapts environment variables, database management, and deployment scripts to match your tech stack.
-            </p>
-          </div>
-
-          {/* Repo URL */}
-          <div>
-            <label className="block text-[11px] font-mono uppercase tracking-wider font-semibold text-[#565f6b] mb-1">
-              GIT REPOSITORY URL <span className="text-[#C2412D]">*</span>
-            </label>
-            <div className="relative flex items-center">
-              <FolderGit2 className={`w-3.5 h-3.5 absolute left-3 pointer-events-none ${fieldErrors.repoUrl ? 'text-[#C2412D]' : 'text-[#565f6b]'}`} />
-              <input
-                type="text"
-                value={repoUrl}
-                onChange={(e) => {
-                  setRepoUrl(e.target.value)
-                  if (fieldErrors.repoUrl) setFieldErrors((prev) => ({ ...prev, repoUrl: null }))
-                }}
-                placeholder="https://github.com/org/repo.git or git@github.com:..."
-                className={`w-full h-[36px] pl-8 pr-3 bg-[#FFFFFF] border rounded-[6px] text-[12px] font-mono text-[#101d26] outline-none transition-colors ${
-                  fieldErrors.repoUrl
-                    ? 'border-[#C2412D] bg-[#FFF8F7] focus:ring-2 focus:ring-[#C2412D]/20'
-                    : 'border-[#CDD4D0] focus:border-[#005459] focus:ring-2 focus:ring-[#005459]/15'
-                }`}
-                required
-              />
-            </div>
-            {fieldErrors.repoUrl && (
-              <p className="text-[11px] text-[#C2412D] mt-1 flex items-center gap-1 font-mono">
-                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                <span>{fieldErrors.repoUrl}</span>
-              </p>
+          </Field>
+          <Field label="Public URL" optional hint="Saved in this browser. Used for the Open site link.">
+            {(id, describedBy) => (
+              <input id={id} aria-describedby={describedBy} type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://example.com" className={inputClass} />
             )}
-          </div>
-
-          {/* Default Branch */}
-          <div>
-            <label className="block text-[11px] font-mono uppercase tracking-wider font-semibold text-[#565f6b] mb-1">
-              DEFAULT DEPLOYMENT BRANCH
-            </label>
-            <div className="relative flex items-center">
-              <GitBranch className={`w-3.5 h-3.5 absolute left-3 pointer-events-none ${fieldErrors.defaultBranch ? 'text-[#C2412D]' : 'text-[#565f6b]'}`} />
-              <input
-                type="text"
-                value={defaultBranch}
-                onChange={(e) => {
-                  setDefaultBranch(e.target.value)
-                  if (fieldErrors.defaultBranch) setFieldErrors((prev) => ({ ...prev, defaultBranch: null }))
-                }}
-                placeholder="main"
-                className={`w-full h-[36px] pl-8 pr-3 bg-[#FFFFFF] border rounded-[6px] text-[12px] font-mono text-[#101d26] outline-none transition-colors ${
-                  fieldErrors.defaultBranch
-                    ? 'border-[#C2412D] bg-[#FFF8F7] focus:ring-2 focus:ring-[#C2412D]/20'
-                    : 'border-[#CDD4D0] focus:border-[#005459] focus:ring-2 focus:ring-[#005459]/15'
-                }`}
-              />
-            </div>
-            {fieldErrors.defaultBranch && (
-              <p className="text-[11px] text-[#C2412D] mt-1 flex items-center gap-1 font-mono">
-                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                <span>{fieldErrors.defaultBranch}</span>
-              </p>
-            )}
-          </div>
-
-          {/* Project URL / Domain */}
-          <div>
-            <label className="block text-[11px] font-mono uppercase tracking-wider font-semibold text-[#565f6b] mb-1">
-              PROJECT PUBLIC URL / DOMAIN (OPTIONAL)
-            </label>
-            <div className="relative flex items-center">
-              <Globe className="w-3.5 h-3.5 text-[#565f6b] absolute left-3 pointer-events-none" />
-              <input
-                type="url"
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-                placeholder="https://myproject.com or http://localhost/kensite"
-                className="w-full h-[36px] pl-8 pr-3 bg-[#FFFFFF] border border-[#CDD4D0] rounded-[6px] text-[12px] font-mono text-[#101d26] outline-none focus:border-[#005459] focus:ring-2 focus:ring-[#005459]/15"
-              />
-            </div>
-            <p className="text-[11px] text-[#565f6b] mt-1">
-              Default address verified by post-deploy health probes and linked in the project header.
-            </p>
-          </div>
-
-          {/* Action Buttons */}
-          <div className="pt-3 border-t border-[#E2E7E4] flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={isSubmitting}
-              className="h-[34px] px-3.5 rounded-[6px] border border-[#CDD4D0] bg-[#FFFFFF] hover:bg-[#F4F6F5] text-[12px] font-medium text-[#101d26] transition-colors cursor-pointer w-full sm:w-auto"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="h-[34px] px-4 rounded-[6px] bg-[#005459] hover:bg-[#0B5459] active:bg-[#083F43] text-white text-[12px] font-medium flex items-center justify-center gap-1.5 transition-colors shadow-xs cursor-pointer disabled:opacity-50 w-full sm:w-auto"
-            >
-              {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              <span>{isSubmitting ? 'Saving...' : 'Save Changes'}</span>
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+          </Field>
+        </div>
+      </form>
+    </Modal>
   )
 }

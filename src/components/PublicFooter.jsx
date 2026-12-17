@@ -1,69 +1,69 @@
 import { Link } from 'react-router-dom'
-import { SlipwayLogo } from './SlipwayLogo'
+import { Wordmark } from './PublicNav'
+
+const COLUMNS = [
+  {
+    title: 'Product',
+    links: [
+      ['/features', 'Features'],
+      ['/pricing', 'Pricing'],
+      ['/integrations', 'Servers & stacks'],
+      ['/changelog', 'Changelog'],
+    ],
+  },
+  {
+    title: 'Developers',
+    links: [
+      ['/docs', 'Documentation'],
+      ['/docs#quickstart', 'Quickstart'],
+      ['/docs#api', 'API tokens & CI'],
+      ['/docs#webhooks', 'GitHub webhooks'],
+    ],
+  },
+  {
+    title: 'Company',
+    links: [
+      ['/security', 'Security'],
+      ['/contact', 'Contact'],
+      ['/terms', 'Terms of service'],
+      ['/privacy', 'Privacy policy'],
+    ],
+  },
+]
 
 export function PublicFooter() {
   return (
-    <footer className="mt-auto py-12 sm:py-14 px-4 sm:px-6 md:px-12 border-t border-white/10 select-none text-[12.5px] bg-[#03080A] text-zinc-500">
-      <div className="max-w-[1240px] mx-auto grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-8 mb-10 text-left">
-        {/* Col 1: Brand Info */}
-        <div className="sm:col-span-2">
-          <div className="flex items-center gap-2.5">
-            <SlipwayLogo size="sm" />
-            <span className="font-bold text-[15px] text-white">
-              portalops<span className="text-[#00DF8F]">.online</span>
-            </span>
+    <footer className="mt-auto border-t border-white/[0.07] bg-[#04080A]">
+      <div className="max-w-[1200px] mx-auto px-5 sm:px-8 pt-14 pb-10">
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-10">
+          <div className="col-span-2">
+            <Link to="/" aria-label="PortalOps home">
+              <Wordmark size="sm" />
+            </Link>
+            <p className="mt-4 max-w-[300px] text-[14px] leading-relaxed text-zinc-500">
+              Push-to-deploy from Git to the servers you already run: Linux VPS, shared hosting with SSH, and Windows Server.
+            </p>
           </div>
-          <p className="mt-3 text-[12px] leading-relaxed max-w-sm text-zinc-400">
-            Zero-downtime deployments on your own Linux servers. Connect a VPS from Hetzner, DigitalOcean, or AWS with no PaaS compute markup.
-          </p>
-          <div className="mt-4 flex items-center gap-2 text-[11px] font-mono text-[#00DF8F]">
-            <span className="w-2 h-2 rounded-full bg-[#00DF8F] animate-pulse" />
-            <span>All Systems Operational (0ms swap engine)</span>
-          </div>
+          {COLUMNS.map((col) => (
+            <div key={col.title}>
+              <div className="text-[13px] font-semibold text-zinc-200">{col.title}</div>
+              <ul className="mt-4 space-y-3">
+                {col.links.map(([to, label]) => (
+                  <li key={to}>
+                    <Link to={to} className="text-[14px] text-zinc-500 hover:text-zinc-200 transition-colors">
+                      {label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
         </div>
-
-        {/* Col 2: Product */}
-        <div className="space-y-2.5">
-          <div className="font-semibold text-[13px] text-zinc-200">Product</div>
-          <div><Link to="/features" className="hover:text-zinc-300 transition-colors">Features &amp; Engine</Link></div>
-          <div><Link to="/#how-it-works" className="hover:text-zinc-300 transition-colors">How It Works</Link></div>
-          <div><Link to="/features" className="hover:text-zinc-300 transition-colors">Zero-Downtime Engine</Link></div>
-          <div><Link to="/#simulator" className="hover:text-zinc-300 transition-colors">Live Deploy Simulator</Link></div>
-          <div><Link to="/integrations" className="hover:text-zinc-300 transition-colors">Supported Clouds</Link></div>
-        </div>
-
-        {/* Col 3: Developers */}
-        <div className="space-y-2.5">
-          <div className="font-semibold text-[13px] text-zinc-200">Developers</div>
-          <div><Link to="/docs" className="hover:text-zinc-300 transition-colors">Documentation</Link></div>
-          <div><Link to="/docs#quickstart" className="hover:text-zinc-300 transition-colors">5-Min Quickstart</Link></div>
-          <div><Link to="/changelog" className="hover:text-zinc-300 transition-colors">Changelog &amp; Roadmap</Link></div>
-          <div><Link to="/integrations" className="hover:text-zinc-300 transition-colors">Integrations Hub</Link></div>
-          <div><Link to="/#faq" className="hover:text-zinc-300 transition-colors">Developer FAQ</Link></div>
-        </div>
-
-        {/* Col 4: Partners & Enterprise Solutions */}
-        <div className="space-y-2.5">
-          <div className="font-semibold text-[13px] text-zinc-200">Partners &amp; Solutions</div>
-          <div><Link to="/#partners" className="hover:text-zinc-300 transition-colors">Hosting Provider PaaS Layer</Link></div>
-          <div><Link to="/contact?category=internal-tools" className="hover:text-zinc-300 transition-colors">Internal Tools &amp; IDP</Link></div>
-          <div><Link to="/security" className="hover:text-zinc-300 transition-colors">Security Architecture</Link></div>
-          <div><Link to="/contact" className="hover:text-zinc-300 transition-colors">Contact Partnerships</Link></div>
-          <div><Link to="/privacy" className="hover:text-zinc-300 transition-colors">Privacy Policy</Link></div>
-        </div>
-      </div>
-
-      {/* Footer Bottom Bar */}
-      <div className="max-w-[1240px] mx-auto pt-6 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4 font-mono text-[11px] text-center sm:text-left">
-        <div>
-          &copy; {new Date().getFullYear()} PortalOps Control Plane. All rights reserved.
-        </div>
-        <div className="flex flex-wrap items-center justify-center sm:justify-end gap-x-3 gap-y-1 text-zinc-400">
-          <span>BYOS Architecture</span>
-          <span>•</span>
-          <span>Zero Root Storage</span>
-          <span>•</span>
-          <span>AES-256-GCM Encrypted</span>
+        <div className="mt-12 pt-6 border-t border-white/[0.06] flex flex-col sm:flex-row gap-3 justify-between text-[13px] text-zinc-600">
+          <span>&copy; {new Date().getFullYear()} PortalOps. All rights reserved.</span>
+          <a href="mailto:info@portalops.online" className="hover:text-zinc-300 transition-colors">
+            info@portalops.online
+          </a>
         </div>
       </div>
     </footer>

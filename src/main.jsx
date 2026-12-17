@@ -31,56 +31,12 @@ export const getBasename = () => {
     return viteBase.startsWith('/') ? viteBase : `/${viteBase}`
   }
 
-  // 3. Dynamic path inspection from current URL
-  const pathname = window.location.pathname || '/'
-  const segments = pathname.split('/').filter(Boolean)
-
-  if (segments.length > 0) {
-    // Top-level application routes that belong to the root of the app
-    const topLevelRoutes = new Set([
-      'login',
-      'register',
-      'docs',
-      'features',
-      'integrations',
-      'changelog',
-      'contact',
-      'terms',
-      'terms-of-service',
-      'privacy',
-      'privacy-policy',
-      'security',
-      'security-architecture',
-      'confirm-email',
-      'confirm-email-pending',
-      'forgot-password',
-      'reset-password',
-      'accept-invite',
-      'onboarding',
-      'dashboard',
-      'platform-admin',
-      'projects',
-      'servers',
-      'deployments',
-      'users',
-      'teams',
-      'audit-log',
-      'settings',
-      'profile',
-      'logout',
-    ])
-
-    // If first segment is an application page route, we are hosted at domain root
-    if (topLevelRoutes.has(segments[0])) {
-      return undefined
-    }
-
-    // Optional legacy Windows Server subfolder compatibility
-    if (segments[0].toLowerCase() === 'appdeploy' || segments[0].toLowerCase() === 'app-deploy') {
-      return `/${segments[0]}`
-    }
-
-    return `/${segments[0]}`
+  // 3. The legacy Windows Server install served the app from a subfolder. Only those known
+  //    folders are a basename: guessing from any first segment broke every route missing from a
+  //    hand-kept list (loading /billing or /pricing directly made it the basename).
+  const first = (window.location.pathname || '/').split('/').filter(Boolean)[0]?.toLowerCase()
+  if (first === 'appdeploy' || first === 'app-deploy') {
+    return `/${window.location.pathname.split('/').filter(Boolean)[0]}`
   }
 
   // Default to domain root

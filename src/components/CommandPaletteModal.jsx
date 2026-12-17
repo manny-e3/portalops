@@ -1,243 +1,173 @@
-import { useState, useEffect, useRef, useMemo } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import {
-  Search,
-  LayoutGrid,
-  FolderGit2,
-  Server,
-  Rocket,
-  Users,
-  Clock,
-  Settings,
-  Plus,
-  ArrowRight,
-  User,
-  X
-} from 'lucide-react'
+import { Search, LayoutGrid, FolderGit2, Server, Rocket, Users, ScrollText, Settings, CreditCard, Plus, User, CornerDownLeft } from 'lucide-react'
 import { api } from '../services/api'
+import { useAuth } from '../context/AuthContext'
+import { can } from '../utils/permissions'
+import { cx } from './app/ui'
 
-const STATIC_NAVIGATION = [
-  { id: 'nav-dash', title: 'Dashboard', subtitle: 'Control plane metrics & telemetry', path: '/dashboard', icon: LayoutGrid, category: 'Navigation' },
-  { id: 'nav-proj', title: 'Projects Catalog', subtitle: 'View all services and pipelines', path: '/projects', icon: FolderGit2, category: 'Navigation' },
-  { id: 'nav-serv', title: 'Servers & Clusters', subtitle: 'Manage nodes and target fleet', path: '/servers', icon: Server, category: 'Navigation' },
-  { id: 'nav-deps', title: 'Deployments', subtitle: 'Real-time deployment audit & history', path: '/deployments', icon: Rocket, category: 'Navigation' },
-  { id: 'nav-user', title: 'Team & Users', subtitle: 'Manage organization roles and team members', path: '/users', icon: Users, category: 'Navigation' },
-  { id: 'nav-prof', title: 'Profile & Account', subtitle: 'Manage personal profile, credentials & security', path: '/profile', icon: User, category: 'Navigation' },
-  { id: 'nav-audi', title: 'Audit Trail', subtitle: 'Cryptographic system audit logs', path: '/audit-log', icon: Clock, category: 'Navigation' },
-  { id: 'nav-sett', title: 'Settings', subtitle: 'Cluster origin and webhooks', path: '/settings', icon: Settings, category: 'Navigation' },
-  { id: 'act-new', title: 'Create New Project', subtitle: 'Onboard a repository or service', path: '/projects/new', icon: Plus, category: 'Actions' },
+const PAGES = [
+  { id: 'nav-dash', title: 'Dashboard', subtitle: 'Recent deploys and server health', path: '/dashboard', icon: LayoutGrid },
+  { id: 'nav-proj', title: 'Projects', path: '/projects', icon: FolderGit2 },
+  { id: 'nav-deps', title: 'Deployments', subtitle: 'Every deploy with its log', path: '/deployments', icon: Rocket },
+  { id: 'nav-serv', title: 'Servers', path: '/servers', icon: Server },
+  { id: 'nav-team', title: 'Team', subtitle: 'Members, roles and invitations', path: '/users', icon: Users },
+  { id: 'nav-audit', title: 'Audit log', subtitle: 'Who changed what, and when', path: '/audit-log', icon: ScrollText },
+  { id: 'nav-sett', title: 'Settings', subtitle: 'Workspace, security, webhooks and notifications', path: '/settings', icon: Settings },
+  { id: 'nav-bill', title: 'Billing', subtitle: 'Plan and payments', path: '/billing', icon: CreditCard, permission: 'billing:manage' },
+  { id: 'nav-prof', title: 'Your profile', subtitle: 'Name, password and two-factor sign-in', path: '/profile', icon: User },
+]
+const ACTIONS = [
+  { id: 'act-proj', title: 'New project', path: '/projects/new', icon: Plus, permission: 'projects:manage' },
+  { id: 'act-serv', title: 'Add server', path: '/servers/new', icon: Plus, permission: 'servers:manage' },
 ]
 
+const itemsOf = (res) => (Array.isArray(res) ? res : res?.items ?? []).filter(Boolean)
+
+/** Jump to a page, project or server. Props: isOpen, onClose. */
 export function CommandPaletteModal({ isOpen, onClose }) {
   const navigate = useNavigate()
+  const { role } = useAuth()
+  const listId = useId()
   const [query, setQuery] = useState('')
   const [projects, setProjects] = useState([])
-  const [selectedIndex, setSelectedIndex] = useState(0)
+  const [servers, setServers] = useState([])
+  const [selected, setSelected] = useState(0)
   const inputRef = useRef(null)
+  const listRef = useRef(null)
 
-  // Fetch projects on mount or open
   useEffect(() => {
     if (!isOpen) return
+    setQuery('')
+    setSelected(0)
+    const prev = document.activeElement
+    requestAnimationFrame(() => inputRef.current?.focus())
     let active = true
-
-    const loadProjects = async () => {
-      try {
-        const data = await api('/projects')
-        const items = Array.isArray(data) ? data : data?.items || []
-        if (active) {
-          setProjects(items.filter(Boolean))
-        }
-      } catch (err) {
-        console.error('CommandPalette: Failed to load projects', err)
-      }
-    }
-
-    loadProjects()
+    api('/projects', { query: { limit: 100 } })
+      .then((r) => active && setProjects(itemsOf(r)))
+      .catch(() => {})
+    api('/servers', { query: { limit: 100 } })
+      .then((r) => active && setServers(itemsOf(r)))
+      .catch(() => {})
     return () => {
       active = false
+      prev?.focus?.()
     }
   }, [isOpen])
 
-  // Focus input when modal opens
+  const groups = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    const allowed = (i) => !i.permission || can(role, i.permission)
+    const match = (i) => !q || [i.title, i.subtitle].some((v) => v?.toLowerCase().includes(q))
+    return [
+      { label: 'Projects', items: projects.map((p) => ({ id: `p-${p.id}`, title: p.name, subtitle: p.repoUrl, path: `/projects/${p.id}`, icon: FolderGit2 })).filter(match) },
+      { label: 'Servers', items: q ? servers.map((s) => ({ id: `s-${s.id}`, title: s.name, subtitle: `${s.username}@${s.host}:${s.port}`, path: '/servers', icon: Server })).filter(match) : [] },
+      { label: 'Go to', items: PAGES.filter(allowed).filter(match) },
+      { label: 'Actions', items: ACTIONS.filter(allowed).filter(match) },
+    ].filter((g) => g.items.length)
+  }, [query, projects, servers, role])
+
+  const flat = groups.flatMap((g) => g.items)
+
+  useEffect(() => setSelected(0), [query])
   useEffect(() => {
-    if (isOpen) {
-      setQuery('')
-      setSelectedIndex(0)
-      setTimeout(() => inputRef.current?.focus(), 50)
-    }
-  }, [isOpen])
-
-  // Filtered items based on search query
-  const filteredItems = useMemo(() => {
-    const q = query.toLowerCase().trim()
-
-    // 1. Projects
-    const projectItems = projects.map((p) => ({
-      id: `proj-${p.id}`,
-      title: p.name || 'Untitled Service',
-      subtitle: p.repoUrl || p.repo || 'Repository',
-      path: `/projects/${p.id}`,
-      icon: FolderGit2,
-      category: 'Services & Projects',
-      status: p.status || 'READY'
-    }))
-
-    const all = [...projectItems, ...STATIC_NAVIGATION]
-
-    if (!q) return all
-
-    return all.filter((item) => {
-      return (
-        item.title.toLowerCase().includes(q) ||
-        item.subtitle.toLowerCase().includes(q) ||
-        item.category.toLowerCase().includes(q)
-      )
-    })
-  }, [query, projects])
-
-  // Reset selected index when query changes
-  useEffect(() => {
-    setSelectedIndex(0)
-  }, [query])
-
-  // Handle keyboard arrows and Enter
-  const handleKeyDown = (e) => {
-    if (e.key === 'ArrowDown') {
-      e.preventDefault()
-      setSelectedIndex((prev) => (prev + 1) % Math.max(1, filteredItems.length))
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault()
-      setSelectedIndex((prev) => (prev - 1 + filteredItems.length) % Math.max(1, filteredItems.length))
-    } else if (e.key === 'Enter') {
-      e.preventDefault()
-      const item = filteredItems[selectedIndex]
-      if (item) {
-        navigate(item.path)
-        onClose()
-      }
-    } else if (e.key === 'Escape') {
-      e.preventDefault()
-      onClose()
-    }
-  }
+    listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
+  }, [selected])
 
   if (!isOpen) return null
 
+  const go = (item) => {
+    navigate(item.path)
+    onClose()
+  }
+
+  const onKeyDown = (e) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      setSelected((i) => (flat.length ? (i + 1) % flat.length : 0))
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      setSelected((i) => (flat.length ? (i - 1 + flat.length) % flat.length : 0))
+    } else if (e.key === 'Enter') {
+      e.preventDefault()
+      if (flat[selected]) go(flat[selected])
+    } else if (e.key === 'Escape') {
+      e.preventDefault()
+      onClose()
+    } else if (e.key === 'Tab') {
+      e.preventDefault() // focus stays in the search box
+    }
+  }
+
+  let index = -1
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-[12vh] px-4 bg-slate-900/60 backdrop-blur-sm select-none animate-in fade-in duration-100"
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-[620px] bg-white dark:bg-[#0E131B] rounded-[14px] shadow-2xl border border-slate-200 dark:border-[#1A222D] overflow-hidden flex flex-col animate-in zoom-in-95 duration-150"
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={handleKeyDown}
-      >
-        {/* Search Input Bar */}
-        <div className="h-[56px] px-4 border-b border-slate-100 dark:border-[#1A222D] flex items-center gap-3 bg-slate-50/50 dark:bg-[#121822]">
-          <Search className="w-5 h-5 text-slate-400 dark:text-zinc-400 shrink-0" />
+    <div className="fixed inset-0 z-[80] flex items-start justify-center px-4 pt-[12vh]">
+      <div className="absolute inset-0 bg-black/60 backdrop-blur-[2px]" onClick={onClose} aria-hidden="true" />
+      <div role="dialog" aria-modal="true" aria-label="Search" className="relative w-full max-w-[620px] rounded-2xl border border-app-line bg-app-surface shadow-2xl overflow-hidden" onKeyDown={onKeyDown}>
+        <div className="h-14 px-4 flex items-center gap-3 border-b border-app-line">
+          <Search className="w-5 h-5 text-app-subtle shrink-0" aria-hidden="true" />
           <input
             ref={inputRef}
             type="text"
+            role="combobox"
+            aria-expanded="true"
+            aria-controls={listId}
+            aria-activedescendant={flat[selected] ? `${listId}-${flat[selected].id}` : undefined}
+            aria-autocomplete="list"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Type a command, service name, or jump to..."
-            className="w-full h-full bg-transparent text-[15px] font-sans text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 outline-none"
+            placeholder="Search projects, servers and pages"
+            className="flex-1 h-full bg-transparent text-[15px] text-app-fg placeholder:text-app-subtle outline-none"
           />
-          {query ? (
-            <button
-              type="button"
-              onClick={() => setQuery('')}
-              className="text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 p-1 cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          ) : (
-            <kbd className="px-2 py-0.5 rounded bg-white dark:bg-[#151D28] border border-slate-200 dark:border-zinc-700 text-slate-400 dark:text-zinc-400 font-mono text-[11px] font-semibold">
-              ESC
-            </kbd>
-          )}
+          <kbd className="px-1.5 py-px rounded border border-app-line bg-app-raised font-mono text-[11px] text-app-muted">Esc</kbd>
         </div>
 
-        {/* Results List */}
-        <div className="max-h-[380px] overflow-y-auto p-2 divide-y divide-slate-100/50 dark:divide-zinc-800/40">
-          {filteredItems.length === 0 ? (
-            <div className="py-12 text-center text-slate-500 dark:text-zinc-400 space-y-1">
-              <p className="text-[14px] font-medium text-slate-700 dark:text-zinc-200">No results found for "{query}"</p>
-              <p className="text-[12px] text-slate-400 dark:text-zinc-500">Try searching for a project name like "storefront" or "dashboard"</p>
-            </div>
+        <div ref={listRef} id={listId} role="listbox" aria-label="Results" className="max-h-[400px] overflow-y-auto p-2">
+          {flat.length === 0 ? (
+            <p className="py-10 text-center text-[13.5px] text-app-muted">Nothing matches “{query}”.</p>
           ) : (
-            filteredItems.map((item, idx) => {
-              const isSelected = idx === selectedIndex
-              const Icon = item.icon
-
-              return (
-                <div
-                  key={item.id}
-                  onClick={() => {
-                    navigate(item.path)
-                    onClose()
-                  }}
-                  onMouseEnter={() => setSelectedIndex(idx)}
-                  className={`px-3 py-2 rounded-[6px] flex items-center justify-between cursor-pointer transition-colors ${
-                    isSelected
-                      ? 'bg-zinc-100 dark:bg-zinc-800 text-zinc-950 dark:text-zinc-100 font-medium'
-                      : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/50 text-zinc-700 dark:text-zinc-300'
-                  }`}
-                >
-                  <div className="flex items-center gap-3 truncate">
-                    <div
-                      className={`w-7 h-7 rounded-[5px] flex items-center justify-center shrink-0 ${
-                        isSelected
-                          ? 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950'
-                          : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400'
-                      }`}
-                    >
-                      <Icon className="w-3.5 h-3.5" />
-                    </div>
-
-                    <div className="truncate">
-                      <div className="flex items-center gap-2">
-                        <span className="text-[13px] font-semibold text-zinc-900 dark:text-zinc-100 truncate tracking-tight">
-                          {item.title}
-                        </span>
-                        {item.status && (
-                          <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-white dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-700 uppercase">
-                            {item.status}
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate font-mono">
-                        {item.subtitle}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="hidden sm:inline-block text-[10px] font-mono px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 border border-zinc-200/80 dark:border-zinc-700">
-                      {item.category}
-                    </span>
-                    {isSelected && (
-                      <ArrowRight className="w-3.5 h-3.5 text-zinc-700 dark:text-zinc-300" />
-                    )}
-                  </div>
+            groups.map((g) => (
+              <div key={g.label} role="presentation" className="pb-1">
+                <div role="presentation" className="px-2.5 pt-2 pb-1 text-[11.5px] font-medium text-app-subtle">
+                  {g.label}
                 </div>
-              )
-            })
+                {g.items.map((item) => {
+                  index += 1
+                  const i = index
+                  const active = i === selected
+                  const Icon = item.icon
+                  return (
+                    <div
+                      key={item.id}
+                      id={`${listId}-${item.id}`}
+                      role="option"
+                      aria-selected={active}
+                      onClick={() => go(item)}
+                      onMouseMove={() => selected !== i && setSelected(i)}
+                      className={cx('px-2.5 py-2 rounded-lg flex items-center gap-3 cursor-pointer', active ? 'bg-app-hover' : '')}
+                    >
+                      <span className={cx('w-8 h-8 rounded-lg flex items-center justify-center shrink-0', active ? 'bg-app-accent-soft text-app-accent-text' : 'bg-app-raised text-app-muted')}>
+                        <Icon className="w-4 h-4" aria-hidden="true" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[14px] font-medium text-app-fg truncate">{item.title}</span>
+                        {item.subtitle && <span className="block text-[12.5px] text-app-subtle truncate">{item.subtitle}</span>}
+                      </span>
+                      {active && <CornerDownLeft className="w-4 h-4 text-app-subtle shrink-0" aria-hidden="true" />}
+                    </div>
+                  )
+                })}
+              </div>
+            ))
           )}
         </div>
 
-        {/* Keyboard Helper Footer */}
-        <div className="h-[34px] px-3 sm:px-4 bg-zinc-50 dark:bg-[#0A0F17] border-t border-zinc-200 dark:border-[#1A222D] flex items-center justify-between text-[11px] text-zinc-500 dark:text-zinc-400 font-mono">
-          <div className="flex items-center gap-2 sm:gap-3">
-            <span><strong className="text-zinc-700 dark:text-zinc-300">↑↓</strong> Navigate</span>
-            <span><strong className="text-zinc-700 dark:text-zinc-300">↵</strong> Select</span>
-            <span><strong className="text-zinc-700 dark:text-zinc-300">ESC</strong> Close</span>
-          </div>
-          <span className="text-zinc-500 dark:text-zinc-500 font-mono text-[10px] hidden sm:inline">COMMAND CENTER</span>
+        <div className="h-9 px-4 flex items-center gap-4 border-t border-app-line text-[12px] text-app-subtle">
+          <span>↑ ↓ to move</span>
+          <span>Enter to open</span>
+          <span>Esc to close</span>
         </div>
       </div>
     </div>
   )
 }
-

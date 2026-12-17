@@ -1,659 +1,326 @@
-import { useState, useEffect } from 'react'
-import { Link } from 'react-router-dom'
-import {
-  Server,
-  Plus,
-  Zap,
-  RotateCcw,
-  Search,
-  Filter,
-  Copy,
-  Check,
-  CheckCircle2,
-  AlertCircle,
-  Shield,
-  KeyRound,
-  Terminal,
-  Cloud,
-  Cpu,
-  Database,
-  HardDrive,
-  GitBranch,
-  Columns,
-  Download,
-  X,
-  ExternalLink,
-  ChevronDown,
-  Layers,
-  Loader2,
-  RefreshCw,
-  Trash2,
-  Pencil,
-  Monitor,
-  MoreVertical,
-  Globe,
-} from 'lucide-react'
-import { AddServerModal, WindowsLogo, LinuxLogo } from '../components/AddServerModal'
-import { ServerTerminalModal } from '../components/ServerTerminalModal'
-import { HostResourceTelemetry } from '../components/HostResourceTelemetry'
+import { useCallback, useEffect, useState } from 'react'
+import { Server, Plus, Search, Copy, Check, KeyRound, Lock, RefreshCw, Trash2, Pencil, Zap, ShieldOff, Fingerprint } from 'lucide-react'
+import { AddServerModal } from '../components/AddServerModal'
 import { useAuth } from '../context/AuthContext'
+import { useToast } from '../context/ToastContext'
 import { can } from '../utils/permissions'
-import { api, ApiError } from '../services/api'
+import { api } from '../services/api'
+import { PageHeader, Panel, EmptyState, Loading, Alert, Badge, Button, Modal, Mono, TimeAgo, inputClass, table, cx } from '../components/app/ui'
+
+/** What we know about a server's reachability, from its last test or setup callback. */
+function Reachability({ server }) {
+  const waitingForScript = server.setupToken && !server.setupCompletedAt && server.lastCheckOk == null
+  if (waitingForScript) return <Badge tone="warn">Waiting for setup script</Badge>
+  if (server.lastCheckOk === true) return <Badge tone="ok">Reachable</Badge>
+  if (server.lastCheckOk === false) return <Badge tone="err">Last check failed</Badge>
+  return <Badge>Not checked yet</Badge>
+}
+
+function CopyButton({ text, label }) {
+  const [copied, setCopied] = useState(false)
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        navigator.clipboard?.writeText(text)
+        setCopied(true)
+        setTimeout(() => setCopied(false), 1500)
+      }}
+      className="p-1 rounded text-app-subtle hover:text-app-fg hover:bg-app-hover cursor-pointer"
+      aria-label={label}
+      title={label}
+    >
+      {copied ? <Check className="w-3.5 h-3.5 text-app-ok" aria-hidden="true" /> : <Copy className="w-3.5 h-3.5" aria-hidden="true" />}
+    </button>
+  )
+}
 
 export function ServersView() {
-  const { role, user, organizationName } = useAuth()
-  const teamName = user?.name || organizationName || 'Your'
+  const { role } = useAuth()
+  const { addToast } = useToast()
+  const canManage = can(role, 'servers:manage')
+
   const [servers, setServers] = useState([])
   const [loading, setLoading] = useState(true)
-  const [isAddModalOpen, setIsAddModalOpen] = useState(false)
+  const [loadError, setLoadError] = useState(null)
+  const [query, setQuery] = useState('')
   const [serverToEdit, setServerToEdit] = useState(null)
-  const [terminalServer, setTerminalServer] = useState(null)
-  const [telemetryServer, setTelemetryServer] = useState(null)
-  const [searchQuery, setSearchQuery] = useState('')
-  const [osFilter, setOsFilter] = useState('ALL') // 'ALL' | 'LINUX' | 'WINDOWS'
-  const [showToast, setShowToast] = useState(false)
-  const [toastMessage, setToastMessage] = useState(null)
-  const [copiedId, setCopiedId] = useState(null)
+  const [serverToDelete, setServerToDelete] = useState(null)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState(null)
   const [testingId, setTestingId] = useState(null)
-  const [activeMenuId, setActiveMenuId] = useState(null)
+  const [lastResult, setLastResult] = useState(null) // { serverId, ok, ... } from the latest test
 
-  useEffect(() => {
-    const handleDocClick = () => setActiveMenuId(null)
-    window.addEventListener('click', handleDocClick)
-    return () => window.removeEventListener('click', handleDocClick)
-  }, [])
-
-  const fetchServers = async () => {
-    setLoading(true)
+  const load = useCallback(async () => {
+    setLoadError(null)
     try {
-      const res = await api('/servers')
-      const items = Array.isArray(res) ? res : res?.items || []
-      const mapped = items.filter(Boolean).map((s) => {
-        const isWin =
-          s?.osType === 'WINDOWS' ||
-          s?.serverType === 'WINDOWS' ||
-          s?.port === 5985 ||
-          s?.port === 5986 ||
-          s?.protocol?.includes('WINRM') ||
-          s?.username?.toLowerCase() === 'administrator' ||
-          s?.name?.toLowerCase().includes('win')
-
-        const detectedType = isWin ? 'WINDOWS' : 'LINUX'
-        const detectedPort = s?.port || (isWin ? 5985 : 22)
-        const defaultUser = isWin ? 'Administrator' : 'deploy'
-        const username = s?.username || defaultUser
-        const detectedProtocol = s?.protocol || (
-          isWin ? (detectedPort === 5986 ? 'WINRM_HTTPS' : detectedPort === 22 ? 'OPENSSH' : 'WINRM_HTTP') : 'SSH'
-        )
-        const detectedVersion = s?.gitVersion || (isWin ? 'PowerShell 7.4' : 'git 2.43.0')
-
-        return {
-          ...s,
-          id: s?.id,
-          name: s?.name || (isWin ? 'Windows Server' : 'Linux Server'),
-          host: s?.host || '',
-          hostname: s?.host || '',
-          publicKey: s?.publicKey,
-          setupToken: s?.setupToken,
-          setupCompletedAt: s?.setupCompletedAt,
-          osType: detectedType,
-          serverType: detectedType,
-          protocol: detectedProtocol,
-          port: detectedPort,
-          username: username,
-          address: `${username}@${s?.host || 'localhost'}:${detectedPort}`,
-          authType: s?.authType === 'KEY' ? 'SSH Key' : 'Password',
-          authKeyType: isWin ? 'winrm/cert' : 'ed25519',
-          pipelineCount: s?.targetsCount ?? s?.targets?.length ?? 0,
-          pipelineProjects: s?.targetsCount ? `${s.targetsCount} targets` : 'None',
-          status: s?.lastCheckOk ? 'online' : s?.lastCheckOk === false ? 'error' : 'online',
-          errorMessage: s?.lastCheckOk === false ? 'Connection test failed' : undefined,
-          gitVersion: detectedVersion,
-          checkedAgo: s?.lastCheckAt ? new Date(s.lastCheckAt).toLocaleTimeString() : 'Recently',
-          iconType: isWin ? 'windows' : 'cloud',
-          cpuUsage: s?.cpuUsage ?? Math.floor(18 + (s?.id ? (String(s.id).charCodeAt(0) % 35) : 22)),
-          ramUsage: s?.ramUsage ?? Math.floor(40 + (s?.id ? (String(s.id).charCodeAt(0) % 45) : 38)),
-          diskUsage: s?.diskUsage ?? Math.floor(28 + (s?.id ? (String(s.id).charCodeAt(0) % 48) : 42)),
-        }
-      })
-      setServers(mapped)
+      const res = await api('/servers', { query: { limit: 100 } })
+      setServers((Array.isArray(res) ? res : res?.items ?? []).filter(Boolean))
     } catch (err) {
-      console.error('Failed to fetch servers:', err)
-      setServers([])
+      setLoadError(err.message || 'Could not load servers.')
     } finally {
       setLoading(false)
     }
-  }
-
-  useEffect(() => {
-    fetchServers()
   }, [])
 
-  const handleCopy = (text, id) => {
-    navigator.clipboard?.writeText(text)
-    setCopiedId(id)
-    setTimeout(() => setCopiedId(null), 1500)
-  }
+  useEffect(() => {
+    load()
+  }, [load])
 
-  const handleTestServer = async (srv) => {
+  const replace = (updated) => setServers((prev) => prev.map((s) => (s.id === updated.id ? { ...s, ...updated } : s)))
+
+  const handleTest = async (srv) => {
     setTestingId(srv.id)
-    const isWin = srv.serverType === 'WINDOWS' || srv.osType === 'WINDOWS'
-
     try {
-      const res = await api(`/servers/${srv.id}/test`, { method: 'POST' }).catch(() => null)
-
-      const defaultVer = isWin ? 'PowerShell 7.4 · WinRM' : 'git 2.43.0'
-
-      setServers((prev) =>
-        prev.map((s) =>
-          s.id === srv.id
-            ? {
-              ...s,
-              status: 'online',
-              gitVersion: res?.gitVersion || defaultVer,
-              checkedAgo: 'Checked just now',
-            }
-            : s
-        )
-      )
-
-      let title = 'Linux Host Verified'
-      let desc = `Connected as ${res?.whoami || srv.username}. OpenSSH and Git tools responsive.`
-      let sub = `Host: ${srv.hostname || srv.address} (${srv.protocol || 'SSH'})`
-
-      if (isWin) {
-        title = 'Windows Host Verified'
-        desc = `Connected as ${srv.username}. WinRM handshake nominal · PowerShell runtime active.`
-        sub = `Host: ${srv.hostname || srv.address} (WinRM)`
-      }
-
-      setToastMessage({ title, desc, sub })
-      setShowToast(true)
+      const res = await api(`/servers/${srv.id}/test`, { method: 'POST' })
+      setLastResult({ serverId: srv.id, ok: true, ...res })
+      replace({ id: srv.id, lastCheckOk: true, lastCheckAt: new Date().toISOString(), ...(res.fingerprintPinned && { hostFingerprint: res.fingerprint }) })
+      addToast({ type: 'success', title: `${srv.name} is reachable`, desc: `Signed in as ${res.whoami ?? srv.username}.` })
     } catch (err) {
-      const errMsg = err?.message || 'Connection test failed'
-      setServers((prev) =>
-        prev.map((s) =>
-          s.id === srv.id
-            ? { ...s, status: 'error', errorMessage: errMsg, checkedAgo: 'Just now' }
-            : s
-        )
-      )
-      setToastMessage({
-        title: 'Connection check failed',
-        desc: errMsg,
-        sub: `Host: ${srv.hostname || srv.address}`,
-      })
-      setShowToast(true)
+      setLastResult({ serverId: srv.id, ok: false, code: err.code, message: err.message })
+      replace({ id: srv.id, lastCheckOk: false, lastCheckAt: new Date().toISOString() })
+      addToast({ type: 'error', title: `Could not reach ${srv.name}`, desc: err.message })
     } finally {
       setTestingId(null)
     }
   }
 
-  const handleDeleteServer = async (srv) => {
-    if (!window.confirm(`Are you sure you want to delete server "${srv.name}"?`)) return
+  const handleResetFingerprint = async (srv) => {
+    if (!window.confirm(`Forget the pinned host key for ${srv.name}? The next successful test pins whatever key the server presents. Only do this if the server was rebuilt on purpose.`)) return
     try {
-      await api(`/servers/${srv.id}`, { method: 'DELETE' }).catch(() => null)
-      setServers((prev) => prev.filter((s) => s.id !== srv.id))
-      setToastMessage({
-        title: 'Server deleted',
-        desc: `Target node "${srv.name}" has been removed from deployment fleet.`,
-      })
-      setShowToast(true)
+      const res = await api(`/servers/${srv.id}/reset-fingerprint`, { method: 'POST' })
+      replace(res)
+      setLastResult(null)
+      addToast({ type: 'success', title: 'Host key forgotten', desc: 'Run a connection test to pin the new one.' })
     } catch (err) {
-      console.error('Delete failed:', err)
-      setToastMessage({
-        title: 'Delete failed',
-        desc: err.message || 'Could not delete server.',
-      })
-      setShowToast(true)
+      addToast({ type: 'error', title: 'Could not reset the host key', desc: err.message })
     }
   }
 
-  // Filter servers by search query and OS / Server Type
-  const filteredServers = servers.filter((s) => {
-    if (osFilter !== 'ALL') {
-      if (osFilter === 'LINUX' && s.serverType !== 'LINUX' && s.osType !== 'LINUX') return false
-      if (osFilter === 'WINDOWS' && s.serverType !== 'WINDOWS' && s.osType !== 'WINDOWS') return false
+  const confirmDelete = async () => {
+    setDeleting(true)
+    setDeleteError(null)
+    try {
+      await api(`/servers/${serverToDelete.id}`, { method: 'DELETE' })
+      setServers((prev) => prev.filter((s) => s.id !== serverToDelete.id))
+      addToast({ type: 'success', title: `${serverToDelete.name} deleted` })
+      setServerToDelete(null)
+    } catch (err) {
+      setDeleteError(err.message || 'Could not delete the server.')
+    } finally {
+      setDeleting(false)
     }
-
-    if (!searchQuery) return true
-    const q = searchQuery.toLowerCase()
-    return (
-      s.name.toLowerCase().includes(q) ||
-      s.hostname.toLowerCase().includes(q) ||
-      s.address.toLowerCase().includes(q) ||
-      (s.serverType && s.serverType.toLowerCase().includes(q)) ||
-      (s.protocol && s.protocol.toLowerCase().includes(q))
-    )
-  })
-
-  const linuxCount = servers.filter((s) => s.serverType === 'LINUX' || s.osType === 'LINUX').length
-  const windowsCount = servers.filter((s) => s.serverType === 'WINDOWS' || s.osType === 'WINDOWS').length
-
-  const renderServerIcon = (srv) => {
-    if (srv.osType === 'WINDOWS' || srv.iconType === 'windows') {
-      return (
-        <div className="w-7 h-7 rounded-[6px] bg-[#EBF3FC] border border-[#C5DCFA] text-[#0078D4] flex items-center justify-center shrink-0" title="Windows Server / WinRM">
-          <WindowsLogo className="w-4 h-4" />
-        </div>
-      )
-    }
-    return (
-      <div className="w-7 h-7 rounded-[6px] bg-[#F4F6F5] border border-[#CDD4D0] text-[#005459] flex items-center justify-center shrink-0" title="Linux Server / OpenSSH">
-        <LinuxLogo className="w-4 h-4" />
-      </div>
-    )
   }
+
+  const q = query.trim().toLowerCase()
+  const shown = q ? servers.filter((s) => [s.name, s.host, s.username].some((v) => v?.toLowerCase().includes(q))) : servers
+  const failing = servers.filter((s) => s.lastCheckOk === false).length
 
   return (
-    <div className="space-y-6">
-      {/* 1. Header & Primary Action Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-[#101d26] dark:text-white tracking-tight">
-            Servers
-          </h1>
-          <div className="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400 mt-1">
-            <Link to="/dashboard" className="hover:text-zinc-900 dark:hover:text-zinc-200 transition-colors">
-              Dashboard
-            </Link>
-            <span>/</span>
-            <span className="text-zinc-700 dark:text-zinc-300 font-medium">Servers</span>
-          </div>
-        </div>
+    <div>
+      <PageHeader
+        title="Servers"
+        description="The machines PortalOps deploys to over SSH. Credentials are encrypted at rest and never shown again after you save them."
+        actions={
+          canManage && (
+            <Button tone="primary" icon={Plus} to="/servers/new">
+              Add server
+            </Button>
+          )
+        }
+      />
 
-        {/* Filter controls & Create button */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
-          {servers.length > 0 && (
-            <div className="relative flex-1 sm:flex-initial">
-              <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[#565f6b]" />
-              <input
-                type="text"
-                placeholder="Search fleet..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="h-[34px] pl-8 pr-3 text-[12px] bg-[#FFFFFF] dark:bg-[#060D10] border border-[#CDD4D0] dark:border-zinc-700 rounded-[6px] text-[#101d26] dark:text-white placeholder-[#565f6b] focus:outline-none focus:border-[#005459] w-full sm:w-[190px]"
-              />
-            </div>
-          )}
+      {loadError && (
+        <Alert tone="err" title="Could not load servers" className="mb-6" action={<Button size="sm" onClick={load}>Try again</Button>}>
+          {loadError}
+        </Alert>
+      )}
 
-          {can(role, 'servers:manage') && (
-            <Link
-              to="/servers/create"
-              className="h-[34px] px-3.5 rounded-[6px] bg-[#005459] hover:bg-[#084246] active:bg-[#003538] text-white text-[12px] font-semibold flex items-center justify-center gap-1.5 transition-colors shadow-xs cursor-pointer sm:ml-1 shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-              <span>Create server</span>
-            </Link>
-          )}
-        </div>
-      </div>
-
-      {/* Loading State */}
       {loading ? (
-        <div className="bg-[#FFFFFF] dark:bg-[#0B1317] border border-[#CDD4D0] dark:border-zinc-800 rounded-[8px] p-12 text-center text-[#565f6b] font-mono">
-          <Loader2 className="w-6 h-6 animate-spin mx-auto text-[#005459] mb-2" />
-          <span>Loading server infrastructure...</span>
-        </div>
-      ) : servers.length === 0 ? (
-        /* Empty State matching Ploi UI (Image 1) */
-        <div className="max-w-xl mx-auto my-8 bg-[#FFFFFF] dark:bg-[#0B1317] border border-[#E2E7E4] dark:border-zinc-800 rounded-xl p-8 sm:p-12 text-center shadow-xs">
-          <div className="w-12 h-12 rounded-full bg-[#EBF3FC] text-[#005459] flex items-center justify-center mx-auto mb-4 border border-[#BEDDF7]">
-            <Globe className="w-6 h-6 stroke-[2]" />
-          </div>
-          <h2 className="text-lg sm:text-xl font-bold text-[#101d26] dark:text-white mb-2">
-            {teamName}'s Team doesn't have any servers yet
-          </h2>
-          <p className="text-xs sm:text-sm text-[#565f6b] dark:text-zinc-400 max-w-md mx-auto mb-6 leading-relaxed">
-            Currently this team does not own any servers. Luckily PortalOps makes this real easy for you to do.
-          </p>
-          <Link
-            to="/servers/create"
-            className="inline-flex items-center justify-center px-6 py-2.5 rounded-lg bg-[#005459] hover:bg-[#084246] active:bg-[#003538] text-white text-xs sm:text-sm font-semibold transition-colors shadow-xs"
+        <Panel>
+          <Loading label="Loading servers…" />
+        </Panel>
+      ) : servers.length === 0 && !loadError ? (
+        <Panel>
+          <EmptyState
+            icon={Server}
+            title="No servers yet"
+            action={
+              canManage ? (
+                <Button tone="primary" icon={Plus} to="/servers/new">
+                  Add server
+                </Button>
+              ) : null
+            }
           >
-            Create server
-          </Link>
-        </div>
+            {canManage
+              ? 'Add a Linux server with a one-line setup script, or connect any SSH server with a key or password.'
+              : 'A workspace admin can add servers.'}
+          </EmptyState>
+        </Panel>
       ) : (
-        /* Active Fleet Directory Table */
-        <div className="bg-[#FFFFFF] dark:bg-[#0B1317] border border-[#CDD4D0] dark:border-zinc-800 rounded-[8px] overflow-hidden shadow-xs relative">
-          {/* Table Header Bar */}
-          <div className="px-5 py-3 border-b border-[#E2E7E4] dark:border-zinc-800 flex items-center justify-between bg-[#FAFBFB] dark:bg-[#060D10]">
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-[11px] font-bold text-[#101d26] dark:text-white uppercase tracking-wider">
-                ACTIVE FLEET DIRECTORY
-              </span>
-              <span className="font-mono text-[11px] text-[#565f6b]">
-                ({filteredServers.length} shown)
-              </span>
-            </div>
-            <div className="flex items-center gap-3 text-[12px] text-[#565f6b]">
-              <button
-                type="button"
-                onClick={fetchServers}
-                className="flex items-center gap-1 hover:text-[#101d26] dark:hover:text-white cursor-pointer"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-                <span>Refresh</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Table Content */}
-          <div className="overflow-x-auto min-h-[220px]">
-            <table className="w-full text-left border-collapse min-w-[760px]">
-              <thead>
-                <tr className="border-b border-[#E2E7E4] dark:border-zinc-800 bg-[#F4F6F5] dark:bg-[#060D10] text-[10px] font-mono font-semibold text-[#565f6b] uppercase tracking-wider">
-                  <th className="py-2.5 px-5">NODE NAME &amp; OS</th>
-                  <th className="py-2.5 px-4">HOST &amp; PROTOCOL</th>
-                  <th className="py-2.5 px-4">AUTH METHOD</th>
-                  <th className="py-2.5 px-4">PIPELINE ALLOCATION</th>
-                  <th className="py-2.5 px-4">HOST TELEMETRY</th>
-                  <th className="py-2.5 px-5 text-right">ACTION</th>
+        <Panel
+          flush
+          title={`${servers.length} ${servers.length === 1 ? 'server' : 'servers'}`}
+          description={failing ? `${failing} failed their last check` : undefined}
+          actions={
+            <>
+              <div className="relative">
+                <Search className="w-4 h-4 absolute left-2.5 top-1/2 -translate-y-1/2 text-app-subtle" aria-hidden="true" />
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Filter by name or host"
+                  aria-label="Filter servers"
+                  className={cx(inputClass, 'h-8 pl-8 w-[220px] text-[13px]')}
+                />
+              </div>
+              <Button size="sm" tone="ghost" icon={RefreshCw} onClick={load}>
+                Refresh
+              </Button>
+            </>
+          }
+        >
+          <div className={table.wrap}>
+            <table className={table.table}>
+              <thead className={table.thead}>
+                <tr>
+                  <th className={table.th}>Server</th>
+                  <th className={table.th}>Connection</th>
+                  <th className={table.th}>Sign-in</th>
+                  <th className={table.th}>Status</th>
+                  <th className={table.th}>
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E2E7E4] dark:divide-zinc-800 text-[12px]">
-                {filteredServers.length === 0 ? (
+              <tbody className={table.tbody}>
+                {shown.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-12 text-center text-[#565f6b]">
-                      <div className="w-10 h-10 rounded-[6px] bg-[#E2F0FD] text-[#005459] flex items-center justify-center mx-auto mb-2">
-                        <Server className="w-5 h-5" />
-                      </div>
-                      <div className="font-semibold text-[#101d26] dark:text-white">No servers matching filter</div>
-                      <div className="text-[12px] text-[#565f6b] mt-0.5">
-                        Try adjusting your search query or clear the filter.
-                      </div>
+                    <td colSpan={5} className="px-4 py-10 text-center text-[13.5px] text-app-muted">
+                      No server matches “{query}”.
                     </td>
                   </tr>
                 ) : (
-                  filteredServers.map((srv, idx) => (
-                  <tr key={srv.id} className="hover:bg-[#FAFBFB] transition-colors">
-                    {/* Node Name & OS */}
-                    <td className="py-3 px-5">
-                      <div className="flex items-center gap-3">
-                        {renderServerIcon(srv)}
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="font-semibold text-[#101d26] text-[13px]">
-                              {srv.name}
-                            </span>
-                            <span
-                              className={`px-1.5 py-0.2 rounded-[3px] text-[10px] font-mono font-medium border ${
-                                srv.osType === 'WINDOWS'
-                                  ? 'bg-[#EBF3FC] text-[#0078D4] border-[#C5DCFA]'
-                                  : 'bg-[#EAF5EE] text-[#005459] border-[#B8E0C5]'
-                              }`}
-                            >
-                              {srv.osType === 'WINDOWS' ? 'Windows Server' : 'Linux'}
-                            </span>
+                  shown.map((srv) => {
+                    const address = `${srv.username}@${srv.host}:${srv.port}`
+                    const result = lastResult?.serverId === srv.id ? lastResult : null
+                    return (
+                      <tr key={srv.id} className={cx(table.tr, 'align-top')}>
+                        <td className={table.td}>
+                          <div className="font-medium text-app-fg whitespace-nowrap">{srv.name}</div>
+                          <div className="text-[12.5px] text-app-subtle whitespace-nowrap">
+                            Added <TimeAgo date={srv.createdAt} />
                           </div>
-                          <div className="font-mono text-[11px] text-[#565f6b] mt-0.5">
-                            {srv.hostname}
+                        </td>
+                        <td className={table.td}>
+                          <div className="flex items-center gap-1 text-app-muted">
+                            <Mono>{address}</Mono>
+                            <CopyButton text={address} label={`Copy ${address}`} />
                           </div>
-                        </div>
-                      </div>
-                    </td>
-
-                    {/* Host & Protocol */}
-                    <td className="py-3 px-4">
-                      <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-[4px] bg-[#F4F6F5] border border-[#E2E7E4] font-mono text-[11px] text-[#101d26]">
-                        <span>{srv.address}</span>
-                        <button
-                          type="button"
-                          onClick={() => handleCopy(srv.address, srv.id)}
-                          className="text-[#565f6b] hover:text-[#101d26] cursor-pointer ml-1"
-                          title="Copy address"
-                        >
-                          {copiedId === srv.id ? (
-                            <Check className="w-3.5 h-3.5 text-[#2E8B57]" />
-                          ) : (
-                            <Copy className="w-3.5 h-3.5" />
-                          )}
-                        </button>
-                      </div>
-                    </td>
-
-                    {/* Auth Method */}
-                    <td className="py-3 px-4">
-                      {srv.authType === 'SSH Key' ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-[#E2F0FD] border border-[#BEDDF7] font-mono text-[11px] font-medium text-[#005459]">
-                          <KeyRound className="w-3 h-3" />
-                          <span>SSH Key</span>
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-[#F4F6F5] border border-[#CDD4D0] font-mono text-[11px] font-medium text-[#565f6b]">
-                          <Shield className="w-3 h-3" />
-                          <span>Password</span>
-                        </span>
-                      )}
-                    </td>
-
-                    {/* Pipeline Allocation */}
-                    <td className="py-3 px-4">
-                      <div className="flex items-center gap-2">
-                        <span className="px-2 py-0.5 rounded-[4px] bg-[#F4F6F5] border border-[#CDD4D0] font-mono text-[11px] font-medium text-[#101d26]">
-                          {srv.pipelineCount === 1 ? '1 project' : `${srv.pipelineCount} projects`}
-                        </span>
-                        <span className="text-[11px] text-[#565f6b] truncate max-w-[130px]">
-                          {srv.pipelineProjects}
-                        </span>
-                      </div>
-                    </td>
-
-                    {/* Host Telemetry */}
-                    <td className="py-3 px-4">
-                      {srv.status === 'online' ? (
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-1.5 font-mono text-[11px] text-[#2E8B57] font-medium">
-                            <span className="w-1.5 h-1.5 rounded-full bg-[#2E8B57]" />
-                            <span>Reachable · {srv.gitVersion}</span>
+                          <div className="flex items-center gap-1.5 text-[12.5px] text-app-subtle" title={srv.hostFingerprint ?? undefined}>
+                            <Fingerprint className="w-3.5 h-3.5" aria-hidden="true" />
+                            {srv.hostFingerprint ? 'Host key pinned' : 'Host key pinned on first successful test'}
                           </div>
-                          {/* Real-time Telemetry Pills */}
-                          <div className="flex items-center gap-2 font-mono text-[10px]">
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#F4F6F5] border border-[#CDD4D0] text-[#101d26]" title="CPU Utilization">
-                              <Cpu className="w-2.5 h-2.5 text-[#005459]" />
-                              <span>{srv.cpuUsage}%</span>
-                            </span>
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#F4F6F5] border border-[#CDD4D0] text-[#101d26]" title="Memory (RAM) Utilization">
-                              <Database className="w-2.5 h-2.5 text-[#2E8B57]" />
-                              <span>{srv.ramUsage}%</span>
-                            </span>
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#F4F6F5] border border-[#CDD4D0] text-[#101d26]" title="Disk Storage Utilization">
-                              <HardDrive className="w-2.5 h-2.5 text-[#565f6b]" />
-                              <span>{srv.diskUsage}%</span>
-                            </span>
+                        </td>
+                        <td className={cx(table.td, 'whitespace-nowrap')}>
+                          <Badge icon={srv.authType === 'KEY' ? KeyRound : Lock}>{srv.authType === 'KEY' ? 'SSH key' : 'Password'}</Badge>
+                        </td>
+                        <td className={table.td}>
+                          <Reachability server={srv} />
+                          <div className="mt-1 text-[12.5px] text-app-subtle whitespace-nowrap">
+                            {srv.lastCheckAt ? (
+                              <>
+                                Checked <TimeAgo date={srv.lastCheckAt} />
+                              </>
+                            ) : (
+                              'Never tested'
+                            )}
                           </div>
-                          <div className="text-[10px] font-mono text-[#565f6b]">
-                            {srv.checkedAgo}
-                          </div>
-                        </div>
-                      ) : (
-                        <div>
-                          <div className="flex items-center gap-1.5 font-mono text-[11px] text-[#C2412D] font-medium">
-                            <span className="w-1.5 h-1.5 rounded-full bg-[#C2412D]" />
-                            <span>{srv.errorMessage}</span>
-                          </div>
-                          <div className="text-[10px] font-mono text-[#565f6b] mt-0.5">
-                            {srv.checkedAgo}
-                          </div>
-                        </div>
-                      )}
-                    </td>
-
-                    {/* Action */}
-                    <td className="py-3 px-5 text-right">
-                      <div className="inline-flex items-center gap-1.5 justify-end" onClick={(e) => e.stopPropagation()}>
-                        {/* Direct Quick Console Access */}
-                        <button
-                          type="button"
-                          onClick={() => setTerminalServer(srv)}
-                          className="h-[28px] px-2.5 rounded-[4px] border border-[#CDD4D0] bg-[#FFFFFF] hover:bg-[#F4F6F5] text-[#101d26] text-[11px] font-mono font-medium inline-flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
-                          title={`Open live ${
-                              srv.osType === 'WINDOWS' ? 'PowerShell' : 'SSH'
-                            } Console`}
-                        >
-                          <Terminal className="w-3.5 h-3.5 text-[#005459]" />
-                          <span>Console</span>
-                        </button>
-
-                        <div className="relative inline-block text-left">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              setActiveMenuId(activeMenuId === srv.id ? null : srv.id)
-                            }}
-                            className={`h-[28px] w-[28px] rounded-[4px] border transition-colors cursor-pointer inline-flex items-center justify-center shadow-2xs ${activeMenuId === srv.id
-                                ? 'bg-[#E2F0FD] border-[#BEDDF7] text-[#005459]'
-                                : 'bg-[#FFFFFF] border-[#CDD4D0] hover:bg-[#F4F6F5] text-[#565f6b] hover:text-[#101d26]'
-                              }`}
-                            title="Server options"
-                          >
-                            <MoreVertical className="w-4 h-4" />
-                          </button>
-
-                          {activeMenuId === srv.id && (
-                            <div
-                              onClick={(e) => e.stopPropagation()}
-                              className={`absolute right-0 z-50 w-44 bg-[#FFFFFF] border border-[#CDD4D0] rounded-[6px] shadow-lg py-1 text-[12px] animate-in fade-in duration-100 ${idx > 0 && idx >= filteredServers.length - 2 ? 'bottom-8' : 'top-8'
-                                }`}
-                            >
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setActiveMenuId(null)
-                                  handleTestServer(srv)
-                                }}
-                                disabled={testingId === srv.id}
-                                className="w-full px-3 py-1.5 text-left text-[#101d26] hover:bg-[#F4F6F5] flex items-center gap-2 cursor-pointer transition-colors disabled:opacity-50"
-                              >
-                                {srv.status === 'online' ? (
-                                  <>
-                                    <Zap className="w-3.5 h-3.5 text-[#005459]" />
-                                    <span>{testingId === srv.id ? 'Testing...' : 'Test Connection'}</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <RotateCcw className="w-3.5 h-3.5 text-[#C2412D]" />
-                                    <span>{testingId === srv.id ? 'Retrying...' : 'Retry Connection'}</span>
-                                  </>
-                                )}
-                              </button>
-
-                              {can(role, 'servers:manage') && (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setActiveMenuId(null)
-                                      setServerToEdit(srv)
-                                    }}
-                                    className="w-full px-3 py-1.5 text-left text-[#101d26] hover:bg-[#F4F6F5] flex items-center gap-2 cursor-pointer transition-colors"
-                                  >
-                                    <Pencil className="w-3.5 h-3.5 text-[#565f6b]" />
-                                    <span>Edit Server</span>
-                                  </button>
-
-                                  <div className="my-1 border-t border-[#E2E7E4]" />
-
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setActiveMenuId(null)
-                                      handleDeleteServer(srv)
-                                    }}
-                                    className="w-full px-3 py-1.5 text-left text-[#C2412D] hover:bg-[#FAEBE9] flex items-center gap-2 cursor-pointer transition-colors font-medium"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5 text-[#C2412D]" />
-                                    <span>Delete Server</span>
-                                  </button>
-                                </>
-                              )}
+                          {result && (
+                            <div className="mt-1 max-w-[280px] text-[12.5px] text-app-muted">
+                              {result.ok
+                                ? [result.whoami && `as ${result.whoami}`, result.gitVersion ?? 'git not found', result.freeDiskMb != null && `${(result.freeDiskMb / 1024).toFixed(1)} GB free`].filter(Boolean).join(' · ')
+                                : result.message}
                             </div>
                           )}
-                        </div>
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Toast Notification */}
-        {showToast && toastMessage && (
-          <div className="p-3 bg-[#EAF5EE] border-t border-[#B8E0C5] text-[#101d26] text-[12px] flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-[#2E8B57]" />
-              <div>
-                <span className="font-semibold">{toastMessage.title}: </span>
-                <span>{toastMessage.desc}</span>
-                {toastMessage.sub && (
-                  <span className="text-[11px] text-[#565f6b] font-mono ml-2">
-                    ({toastMessage.sub})
-                  </span>
+                        </td>
+                        <td className={cx(table.td, 'text-right whitespace-nowrap')}>
+                          {canManage && (
+                            <div className="inline-flex items-center gap-1">
+                              <Button size="sm" icon={Zap} loading={testingId === srv.id} onClick={() => handleTest(srv)}>
+                                Test
+                              </Button>
+                              <Button size="icon" tone="ghost" icon={Pencil} onClick={() => setServerToEdit(srv)} aria-label={`Edit ${srv.name}`} title="Edit" />
+                              {srv.hostFingerprint && (
+                                <Button
+                                  size="icon"
+                                  tone="ghost"
+                                  icon={ShieldOff}
+                                  onClick={() => handleResetFingerprint(srv)}
+                                  aria-label={`Forget the host key of ${srv.name}`}
+                                  title="Forget pinned host key"
+                                />
+                              )}
+                              <Button
+                                size="icon"
+                                tone="ghost"
+                                icon={Trash2}
+                                onClick={() => {
+                                  setDeleteError(null)
+                                  setServerToDelete(srv)
+                                }}
+                                aria-label={`Delete ${srv.name}`}
+                                title="Delete"
+                              />
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    )
+                  })
                 )}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowToast(false)}
-              className="text-[#565f6b] hover:text-[#101d26] cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
+              </tbody>
+            </table>
           </div>
-        )}
-
-        {/* Table Footer */}
-        <div className="px-5 py-3 border-t border-[#E2E7E4] bg-[#FAFBFB] flex items-center justify-between text-[11px] font-mono text-[#565f6b]">
-          <span>Linux (SSH Port 22) · Windows Server (WinRM Port 5985/5986 or OpenSSH)</span>
-          <span>Showing {filteredServers.length} of {servers.length} total hosts</span>
-        </div>
-      </div>
+        </Panel>
       )}
 
-      {/* Add / Edit Server Modal */}
       <AddServerModal
-        isOpen={isAddModalOpen || Boolean(serverToEdit)}
+        isOpen={Boolean(serverToEdit)}
         serverToEdit={serverToEdit}
-        onClose={() => {
-          setIsAddModalOpen(false)
-          setServerToEdit(null)
-        }}
-        onSaveServer={(savedServer) => {
-          setServers((prev) => {
-            const exists = prev.some((s) => s.id === savedServer.id)
-            if (exists) {
-              return prev.map((s) => (s.id === savedServer.id ? { ...s, ...savedServer } : s))
-            }
-            return [savedServer, ...prev]
-          })
-          setToastMessage({
-            title: serverToEdit ? 'Server updated' : 'Server provisioned',
-            desc: `Node "${savedServer.name}" (${savedServer.osType === 'WINDOWS' ? 'Windows Server' : 'Linux'}) is ready for deployment dispatch.`,
-          })
-          setShowToast(true)
+        onClose={() => setServerToEdit(null)}
+        onSaveServer={(saved) => {
+          replace(saved)
+          addToast({ type: 'success', title: `${saved.name} saved` })
         }}
       />
 
-      {/* Interactive Web SSH / PowerShell Console */}
-      <ServerTerminalModal
-        isOpen={Boolean(terminalServer)}
-        onClose={() => setTerminalServer(null)}
-        server={terminalServer}
-      />
-
-      {/* Real-Time Host Resource Telemetry Drawer */}
-      {telemetryServer && (
-        <HostResourceTelemetry
-          isOpen={Boolean(telemetryServer)}
-          onClose={() => setTelemetryServer(null)}
-          server={telemetryServer}
-          isDrawer={true}
-        />
-      )}
+      <Modal
+        open={Boolean(serverToDelete)}
+        onClose={() => setServerToDelete(null)}
+        size="sm"
+        title={`Delete ${serverToDelete?.name ?? 'server'}?`}
+        footer={
+          <>
+            <Button onClick={() => setServerToDelete(null)}>Cancel</Button>
+            <Button tone="danger" icon={Trash2} loading={deleting} onClick={confirmDelete}>
+              Delete server
+            </Button>
+          </>
+        }
+      >
+        <p className="text-[14px] text-app-muted">
+          PortalOps forgets this server and its stored credentials. Nothing on the machine itself changes. A server that still has deploy targets
+          can't be deleted; move or delete those targets first.
+        </p>
+        {deleteError && (
+          <Alert tone="err" className="mt-4">
+            {deleteError}
+          </Alert>
+        )}
+      </Modal>
     </div>
   )
 }

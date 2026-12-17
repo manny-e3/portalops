@@ -1,74 +1,44 @@
-import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
-import {
-  Search,
-  Plus,
-  GitBranch,
-  Server,
-  FolderGit2,
-  MoreHorizontal,
-  Globe,
-  Zap,
-  Lock,
-  LayoutGrid,
-  Bell,
-  HelpCircle,
-  Code2,
-  RefreshCw,
-  Loader2,
-  Edit3,
-  Trash2,
-  ExternalLink,
-  Atom
-} from 'lucide-react'
+import { useState, useEffect, useMemo } from 'react'
+import { Link } from 'react-router-dom'
+import { Search, Plus, GitBranch, Server, FolderGit2, Pencil, Trash2, RefreshCw } from 'lucide-react'
 import { api } from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import { can } from '../utils/permissions'
 import { EditProjectModal } from '../components/EditProjectModal'
 import { DeleteProjectModal } from '../components/DeleteProjectModal'
+import { PageHeader, Button, EmptyState, Alert, Skeleton, DeployStatus, Badge, Mono, TimeAgo, Tabs, inputClass, cx } from '../components/app/ui'
 
-export function ProjectsView({ onNewProject }) {
-  const navigate = useNavigate()
+// Never show a token embedded in an HTTPS clone URL.
+export const repoLabel = (url = '') => url.replace(/^https?:\/\//, '').replace(/^[^@/]+@/, '').replace(/^git@/, '').replace(/\.git$/, '')
+
+/** The newest deploy across a project's targets (each target carries its own last deploy). */
+function lastDeployOf(project) {
+  return (project.targets || [])
+    .map((t) => (t.lastDeploy ? { ...t.lastDeploy, targetName: t.name } : null))
+    .filter(Boolean)
+    .sort((a, b) => new Date(b.queuedAt) - new Date(a.queuedAt))[0] || null
+}
+
+export function ProjectsView() {
   const { role } = useAuth()
   const canManage = can(role, 'projects:manage')
 
   const [searchQuery, setSearchQuery] = useState('')
-  const [filterTab, setFilterTab] = useState('All')
+  const [filter, setFilter] = useState('all')
   const [projects, setProjects] = useState([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(null)
   const [editingProject, setEditingProject] = useState(null)
   const [deletingProject, setDeletingProject] = useState(null)
-  const [activeMenuId, setActiveMenuId] = useState(null)
-
-  useEffect(() => {
-    const handleDocClick = () => setActiveMenuId(null)
-    window.addEventListener('click', handleDocClick)
-    return () => window.removeEventListener('click', handleDocClick)
-  }, [])
 
   const fetchProjects = async () => {
     setLoading(true)
+    setError(null)
     try {
-      const data = await api('/projects')
-      const items = Array.isArray(data) ? data : data?.items || []
-      const normalized = items.filter(Boolean).map((p) => ({
-        id: p?.id,
-        name: p?.name || 'Untitled Project',
-        repo: p?.repo || p?.repoUrl || 'No repo configured',
-        branch: p?.branch || p?.defaultBranch || 'main',
-        serversCount: p?.serversCount ?? p?.targets?.length ?? 0,
-        status: p?.status || (p?.lastDeployment?.status === 'SUCCESS' ? 'success' : p?.lastDeployment?.status === 'FAILED' ? 'failed' : 'unbuilt'),
-        errorCode: p?.errorCode || null,
-        badge: p?.badge || null,
-        lastCommit: p?.lastCommit || (p?.lastDeployment?.commitSha ? p.lastDeployment.commitSha.slice(0, 7) : null),
-        lastDeployTime: p?.lastDeployTime || (p?.lastDeployment?.finishedAt ? 'Recently' : 'Never deployed'),
-        author: p?.author || p?.lastDeployment?.user?.name || 'System',
-        iconType: p?.iconType || (p?.name && (p.name.includes('react') || p.name.includes('front') || p.name.includes('ui')) ? 'react' : p?.name && p.name.includes('api') ? 'api' : p?.name && (p.name.includes('store') || p.name.includes('web')) ? 'web' : p?.name && p.name.includes('work') ? 'worker' : 'api'),
-      }))
-      setProjects(normalized)
+      const data = await api('/projects', { query: { limit: 100 } })
+      setProjects((Array.isArray(data) ? data : data?.items || []).filter(Boolean))
     } catch (err) {
-      console.error('Failed to fetch projects:', err)
-      setProjects([])
+      setError(err.message || 'Projects could not be loaded.')
     } finally {
       setLoading(false)
     }
@@ -78,309 +48,150 @@ export function ProjectsView({ onNewProject }) {
     fetchProjects()
   }, [])
 
-  const renderProjectIcon = (type) => {
-    switch (type) {
-      case 'react':
-        return (
-          <div className="w-8 h-8 rounded-[6px] bg-[#E2F0FD] text-[#005459] flex items-center justify-center">
-            <Atom className="w-4 h-4 stroke-[2.5]" />
-          </div>
-        )
-      case 'api':
-        return (
-          <div className="w-8 h-8 rounded-[6px] bg-[#E2F0FD] text-[#005459] flex items-center justify-center">
-            <Code2 className="w-4 h-4 stroke-[2.5]" />
-          </div>
-        )
-      case 'web':
-        return (
-          <div className="w-8 h-8 rounded-[6px] bg-[#EAF5EE] text-[#2E8B57] flex items-center justify-center">
-            <Globe className="w-4 h-4 stroke-[2.5]" />
-          </div>
-        )
-      case 'worker':
-        return (
-          <div className="w-8 h-8 rounded-[6px] bg-[#FAEBE9] text-[#C2412D] flex items-center justify-center">
-            <Zap className="w-4 h-4 stroke-[2.5]" />
-          </div>
-        )
-      case 'auth':
-        return (
-          <div className="w-8 h-8 rounded-[6px] bg-[#E2F0FD] text-[#005459] flex items-center justify-center">
-            <Lock className="w-4 h-4 stroke-[2.5]" />
-          </div>
-        )
-      case 'analytics':
-        return (
-          <div className="w-8 h-8 rounded-[6px] bg-[#FAF3E7] text-[#B87E0C] flex items-center justify-center">
-            <LayoutGrid className="w-4 h-4 stroke-[2.5]" />
-          </div>
-        )
-      case 'notification':
-      default:
-        return (
-          <div className="w-8 h-8 rounded-[6px] bg-[#E2F0FD] text-[#005459] flex items-center justify-center">
-            <Bell className="w-4 h-4 stroke-[2.5]" />
-          </div>
-        )
-    }
+  const rows = useMemo(() => projects.map((p) => ({ ...p, last: lastDeployOf(p) })), [projects])
+  const counts = {
+    all: rows.length,
+    failed: rows.filter((p) => p.last?.status === 'FAILED').length,
+    never: rows.filter((p) => !p.last).length,
   }
-
-  const filteredProjects = projects.filter((p) => {
-    if (!p) return false
-    // Filter tab
-    if (filterTab === 'Active' && p.status !== 'success') return false
-    if (filterTab === 'Failed' && p.status !== 'failed') return false
-    if (filterTab === 'Unconfigured' && p.status !== 'unbuilt') return false
-
-    // Search query
-    if (!searchQuery) return true
-    const q = searchQuery.toLowerCase()
-    return (
-      (p.name && p.name.toLowerCase().includes(q)) ||
-      (p.repo && p.repo.toLowerCase().includes(q)) ||
-      (p.branch && p.branch.toLowerCase().includes(q))
-    )
+  const q = searchQuery.trim().toLowerCase()
+  const visible = rows.filter((p) => {
+    if (filter === 'failed' && p.last?.status !== 'FAILED') return false
+    if (filter === 'never' && p.last) return false
+    if (!q) return true
+    return [p.name, repoLabel(p.repoUrl), p.defaultBranch].some((v) => v?.toLowerCase().includes(q))
   })
 
   return (
-    <div className="space-y-6">
-      {/* Workspace Header & Action Toolbar */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-        <div>
-          <div className="text-[11px] font-mono uppercase tracking-wider text-[#565f6b] font-semibold">
-            WORKSPACE <span className="text-[#8F9CA7]">/</span> REPOSITORIES &amp; SERVICES
+    <div>
+      <PageHeader
+        title="Projects"
+        description="Each project is a Git repository with one or more targets: folders on your servers that it deploys to."
+        actions={
+          canManage && (
+            <Button tone="primary" icon={Plus} to="/projects/new">
+              New project
+            </Button>
+          )
+        }
+      />
+
+      {error && (
+        <Alert tone="err" className="mb-4" action={<Button size="sm" icon={RefreshCw} onClick={fetchProjects}>Retry</Button>}>
+          {error}
+        </Alert>
+      )}
+
+      {(loading || rows.length > 0) && (
+        <div className="mb-5 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          <Tabs
+            value={filter}
+            onChange={setFilter}
+            className="border-b-0"
+            items={[
+              { id: 'all', label: 'All', count: counts.all },
+              { id: 'failed', label: 'Last deploy failed', count: counts.failed },
+              { id: 'never', label: 'Never deployed', count: counts.never },
+            ]}
+          />
+          <div className="relative w-full sm:w-[280px]">
+            <Search className="w-4 h-4 text-app-subtle absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+            <input type="search" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Search projects" aria-label="Search projects" className={cx(inputClass, 'pl-9')} />
           </div>
-          <div className="flex items-center gap-2.5 mt-1">
-            <h1 className="text-[30px] font-bold text-[#101d26] tracking-tight leading-tight">
-              Projects
-            </h1>
-            <span className="px-2 py-0.5 rounded-[4px] bg-[#E2F0FD] border border-[#BEDAF2] font-mono text-[11px] font-medium text-[#005459]">
-              {projects.length} total
-            </span>
-          </div>
-        </div>
-
-        {/* Right Toolbar */}
-        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 w-full md:w-auto">
-          {/* Search projects input with ⌘K */}
-          <div className="relative flex items-center flex-1 sm:flex-initial w-full sm:w-[290px]">
-            <Search className="w-3.5 h-3.5 text-[#565f6b] absolute left-3 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search projects..."
-              className="w-full h-[36px] pl-8 pr-11 bg-[#FFFFFF] border border-[#CDD4D0] rounded-[6px] text-[13px] text-[#101d26] placeholder-[#565f6b] outline-none focus:border-[#005459] focus:ring-2 focus:ring-[#005459]/15 shadow-2xs"
-            />
-            <span className="absolute right-2 px-1.5 py-0.5 rounded-[4px] bg-[#F4F6F5] border border-[#CDD4D0] text-[10px] font-mono text-[#565f6b] pointer-events-none hidden xs:inline">
-              ⌘K
-            </span>
-          </div>
-
-          {/* + New project Button */}
-          {canManage && (
-            <button
-              type="button"
-              onClick={() => navigate('/projects/new')}
-              className="h-[36px] px-3.5 rounded-[6px] bg-[#005459] hover:bg-[#0B5459] active:bg-[#083F43] text-white text-[13px] font-medium flex items-center justify-center gap-1.5 transition-colors shadow-xs cursor-pointer shrink-0 w-full sm:w-auto"
-            >
-              <Plus className="w-4 h-4 stroke-[2.5]" />
-              <span>New project</span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Content Area: Loading / Grid / Empty State */}
-      {loading ? (
-        <div className="bg-[#FFFFFF] border border-[#CDD4D0] rounded-[8px] p-12 text-center flex flex-col items-center justify-center">
-          <Loader2 className="w-6 h-6 animate-spin text-[#005459]" />
-          <span className="text-[13px] text-[#565f6b] font-mono mt-2">Loading projects...</span>
-        </div>
-      ) : filteredProjects.length === 0 ? (
-        <div className="bg-[#FFFFFF] border border-[#CDD4D0] rounded-[8px] p-10 sm:p-12 shadow-xs flex flex-col items-center justify-center text-center">
-          <div className="w-12 h-12 rounded-[8px] bg-[#E2F0FD] text-[#005459] flex items-center justify-center mb-4">
-            <GitBranch className="w-6 h-6 stroke-[2]" />
-          </div>
-
-          <h3 className="text-[17px] font-bold text-[#101d26] tracking-tight">
-            {searchQuery || filterTab !== 'All' ? 'No projects match your filter criteria.' : 'No projects yet. Connect a Git repository to start deploying.'}
-          </h3>
-          <p className="text-[13px] text-[#565f6b] max-w-lg mt-1.5 leading-relaxed">
-            {searchQuery || filterTab !== 'All'
-              ? 'Try adjusting your search terms or clearing your status filters.'
-              : 'Supports GitHub, GitLab, and self-hosted Git repositories over SSH/HTTPS. Setup takes less than two minutes.'}
-          </p>
-
-          <div className="flex flex-wrap items-center justify-center gap-3 mt-5">
-            {canManage && (
-              <button
-                type="button"
-                onClick={() => navigate('/projects/new')}
-                className="h-[34px] px-3.5 rounded-[6px] bg-[#005459] hover:bg-[#0B5459] active:bg-[#083F43] text-white text-[13px] font-medium flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer"
-              >
-                <Plus className="w-4 h-4 stroke-[2.5]" />
-                <span>New project</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={fetchProjects}
-              className="h-[34px] px-3.5 rounded-[6px] bg-[#FFFFFF] hover:bg-[#F4F6F5] border border-[#CDD4D0] text-[#101d26] text-[13px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
-            >
-              <RefreshCw className="w-4 h-4 text-[#565f6b]" />
-              <span>Refresh list</span>
-            </button>
-          </div>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {filteredProjects.map((p) => (
-            <div
-              key={p.id}
-              onClick={() => navigate(`/projects/${p.id || p.name}`)}
-              className="bg-[#FFFFFF] border border-[#CDD4D0] rounded-[8px] p-5 shadow-xs hover:border-[#005459] transition-all cursor-pointer flex flex-col justify-between group"
-            >
-              {/* Top Row: Icon, Title, More button */}
-              <div>
-                <div className="flex items-start justify-between">
-                  <div className="flex items-center gap-2.5">
-                    {renderProjectIcon(p.iconType)}
-                    <h3 className="text-[15px] font-semibold text-[#101d26] tracking-tight group-hover:text-[#005459] transition-colors">
-                      {p.name}
-                    </h3>
-                  </div>
-
-                  <div className="relative">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        setActiveMenuId(activeMenuId === p.id ? null : p.id)
-                      }}
-                      className="w-7 h-7 rounded-[4px] text-[#8F9CA7] hover:text-[#101d26] hover:bg-[#F4F6F5] flex items-center justify-center transition-colors cursor-pointer"
-                      title="Project options"
-                    >
-                      <MoreHorizontal className="w-4 h-4" />
-                    </button>
-
-                    {activeMenuId === p.id && (
-                      <div
-                        onClick={(e) => e.stopPropagation()}
-                        className="absolute right-0 top-8 z-30 w-44 bg-[#FFFFFF] border border-[#CDD4D0] rounded-[6px] shadow-lg py-1 text-[12px] animate-in fade-in duration-100"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveMenuId(null)
-                            navigate(`/projects/${p.id || p.name}`)
-                          }}
-                          className="w-full px-3 py-1.5 text-left text-[#101d26] hover:bg-[#F4F6F5] flex items-center gap-2 cursor-pointer"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5 text-[#565f6b]" />
-                          <span>View Details</span>
-                        </button>
-
-                        {canManage && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setActiveMenuId(null)
-                                setEditingProject(p)
-                              }}
-                              className="w-full px-3 py-1.5 text-left text-[#101d26] hover:bg-[#F4F6F5] flex items-center gap-2 cursor-pointer"
-                            >
-                              <Edit3 className="w-3.5 h-3.5 text-[#005459]" />
-                              <span>Edit Project</span>
-                            </button>
-
-                            <div className="my-1 border-t border-[#E2E7E4]" />
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setActiveMenuId(null)
-                                setDeletingProject(p)
-                              }}
-                              className="w-full px-3 py-1.5 text-left text-[#C2412D] hover:bg-[#FAEBE9] flex items-center gap-2 cursor-pointer font-medium"
-                            >
-                              <Trash2 className="w-3.5 h-3.5 text-[#C2412D]" />
-                              <span>Delete Project</span>
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Repo Link */}
-                <div className="mt-3 flex items-center gap-1.5 text-[12px] font-mono text-[#565f6b]">
-                  <FolderGit2 className="w-3.5 h-3.5 text-[#8F9CA7] shrink-0" />
-                  <span className="truncate hover:underline">{p.repo}</span>
-                </div>
-
-                {/* Badges Row */}
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-[#F4F6F5] border border-[#CDD4D0] font-mono text-[11px] text-[#101d26]">
-                    <GitBranch className="w-3 h-3 text-[#565f6b]" />
-                    <span>{p.branch}</span>
-                  </span>
-
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-[#F4F6F5] border border-[#CDD4D0] font-mono text-[11px] text-[#565f6b]">
-                    <Server className="w-3 h-3 text-[#8F9CA7]" />
-                    <span>{p.serversCount} servers</span>
-                  </span>
-
-                  {p.errorCode && (
-                    <span className="px-2 py-0.5 rounded-[4px] bg-[#FAEBE9] border border-[#F1B5AC] font-mono text-[11px] font-semibold text-[#C2412D]">
-                      {p.errorCode}
-                    </span>
-                  )}
-
-                  {p.badge && (
-                    <span className="px-2 py-0.5 rounded-[4px] bg-[#F4F6F5] border border-[#CDD4D0] font-mono text-[11px] text-[#565f6b]">
-                      {p.badge}
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
-          ))}
         </div>
       )}
 
-      {/* Edit Project Modal */}
+      {loading ? (
+        <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">
+          {[0, 1, 2].map((i) => (
+            <Skeleton key={i} className="h-[168px] rounded-xl" />
+          ))}
+        </div>
+      ) : rows.length === 0 && !error ? (
+        <div className="rounded-xl border border-app-line bg-app-surface">
+          <EmptyState
+            icon={FolderGit2}
+            title="No projects yet"
+            action={
+              canManage ? (
+                <Button tone="primary" icon={Plus} to="/projects/new">
+                  New project
+                </Button>
+              ) : null
+            }
+          >
+            Connect a GitHub, GitLab or other Git repository over HTTPS or SSH, then add a target folder on one of your servers.
+          </EmptyState>
+        </div>
+      ) : visible.length === 0 ? (
+        <div className="rounded-xl border border-app-line bg-app-surface">
+          <EmptyState icon={Search} title="Nothing matches" action={<Button onClick={() => { setSearchQuery(''); setFilter('all') }}>Clear filters</Button>}>
+            No project matches this search or filter.
+          </EmptyState>
+        </div>
+      ) : (
+        <ul className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">
+          {visible.map((p) => (
+            <li key={p.id} className="group relative rounded-xl border border-app-line bg-app-surface p-5 flex flex-col hover:border-app-line-strong transition-colors">
+              <div className="flex items-start justify-between gap-3">
+                <h2 className="min-w-0 text-[15px] font-semibold text-app-fg">
+                  <Link to={`/projects/${p.id}`} className="truncate block after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none">
+                    {p.name}
+                  </Link>
+                </h2>
+                {canManage && (
+                  <div className="relative z-10 flex gap-0.5 -mr-2 -mt-1.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-opacity">
+                    <Button size="icon" tone="ghost" icon={Pencil} onClick={() => setEditingProject(p)} aria-label={`Edit ${p.name}`} title="Edit" />
+                    <Button size="icon" tone="ghost" icon={Trash2} onClick={() => setDeletingProject(p)} aria-label={`Delete ${p.name}`} title="Delete" />
+                  </div>
+                )}
+              </div>
+              <div className="mt-1.5 flex items-center gap-1.5 text-[13px] text-app-muted min-w-0">
+                <FolderGit2 className="w-3.5 h-3.5 text-app-subtle shrink-0" aria-hidden="true" />
+                <span className="truncate">{repoLabel(p.repoUrl) || 'No repository'}</span>
+              </div>
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                <Badge icon={GitBranch}>
+                  <Mono className="text-[12px]">{p.defaultBranch || 'main'}</Mono>
+                </Badge>
+                <Badge icon={Server}>
+                  {p.targets?.length ?? 0} {p.targets?.length === 1 ? 'target' : 'targets'}
+                </Badge>
+                {p.autoDeploy && <Badge tone="accent">Deploys on push</Badge>}
+              </div>
+              <div className="mt-auto pt-4">
+                <div className="pt-3 border-t border-app-line flex items-center justify-between gap-2 text-[12.5px] text-app-muted">
+                  {p.last ? (
+                    <>
+                      <DeployStatus status={p.last.status} />
+                      <span className="truncate">
+                        {p.last.targetName} · <TimeAgo date={p.last.finishedAt || p.last.queuedAt} />
+                      </span>
+                    </>
+                  ) : (
+                    <span className="text-app-subtle">{p.targets?.length ? 'Never deployed' : 'No targets yet'}</span>
+                  )}
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+
       {editingProject && (
         <EditProjectModal
-          isOpen={Boolean(editingProject)}
+          isOpen
           onClose={() => setEditingProject(null)}
           project={editingProject}
           onProjectUpdated={(updated) => {
-            setProjects((prev) =>
-              prev.map((item) =>
-                item.id === updated.id
-                  ? {
-                    ...item,
-                    name: updated.name,
-                    repo: updated.repoUrl || updated.repo,
-                    branch: updated.defaultBranch || updated.branch,
-                  }
-                  : item
-              )
-            )
+            setProjects((prev) => prev.map((item) => (item.id === updated.id ? { ...item, name: updated.name, repoUrl: updated.repoUrl, defaultBranch: updated.defaultBranch } : item)))
             setEditingProject(null)
           }}
         />
       )}
-
-      {/* Delete Project Modal */}
       {deletingProject && (
         <DeleteProjectModal
-          isOpen={Boolean(deletingProject)}
+          isOpen
           onClose={() => setDeletingProject(null)}
           project={deletingProject}
           onProjectDeleted={(id) => {

@@ -55,13 +55,17 @@ export function AuthProvider({ children }) {
             notifyTeamChanges: me.notifyTeamChanges ?? true,
           }
           setUser(formatted)
-          localStorage.removeItem('deploy_portal_logged_out')
-          localStorage.setItem('deploy_portal_user', JSON.stringify(formatted))
+          // A support-view tab shows someone else's workspace: keep that out of the shared storage.
+          if (!me.supportSession) {
+            localStorage.removeItem('deploy_portal_logged_out')
+            localStorage.setItem('deploy_portal_user', JSON.stringify(formatted))
+          }
           connectSocket()
         }
       } catch (err) {
         // If 401 unauthenticated, clear session
-        if (err instanceof ApiError && err.status === 401) {
+        // (An ended support session only closes the support view, not the staff member's sign-in.)
+        if (err instanceof ApiError && err.status === 401 && err.code !== 'SUPPORT_SESSION_ENDED') {
           if (isMounted) handleSessionEnded()
         }
         // If network error (backend offline during dev), retain current local state
@@ -93,6 +97,8 @@ export function AuthProvider({ children }) {
             password: credentials.password,
           },
         })
+
+        if (loggedInUser?.mfaRequired) return { mfaRequired: true, mfaToken: loggedInUser.mfaToken }
 
         if (loggedInUser) {
           const formatted = {
@@ -134,7 +140,18 @@ export function AuthProvider({ children }) {
     if (!loggedInUser) {
       throw new Error(`Failed to complete ${provider === 'github' ? 'GitHub' : 'Google'} sign-in.`)
     }
+    if (loggedInUser.mfaRequired) return { mfaRequired: true, mfaToken: loggedInUser.mfaToken }
 
+    return startSession(loggedInUser)
+  }
+
+  /** Second sign-in step for accounts with two-factor sign-in. */
+  const verifyMfa = async (mfaToken, code) => {
+    const loggedInUser = await api('/auth/mfa/verify', { method: 'POST', body: { mfaToken, code } })
+    return startSession(loggedInUser)
+  }
+
+  const startSession = (loggedInUser) => {
     const formatted = {
       ...loggedInUser,
       avatar: loggedInUser.avatarUrl || loggedInUser.avatar || '/avatar.jpg',
@@ -187,7 +204,6 @@ export function AuthProvider({ children }) {
           avatar: res.avatarUrl || res.avatar || '/avatar.jpg',
           role: res.role || assignedRole,
           roleTitle: res.roleTitle || (res.role === 'ADMIN' ? 'Super Admin & Owner' : assignedTitle),
-          isSuperAdmin: res.role === 'ADMIN' || isFirstUser,
           organizationName: res.organizationName || orgName,
           isEmailVerified: res.isEmailVerified ?? false,
           emailSent: res.emailSent ?? true,
@@ -278,59 +294,15 @@ export function AuthProvider({ children }) {
     }
   }
 
-  // Super Admin batch onboards team members
-  const onboardMembers = async (membersList) => {
-    const existing = JSON.parse(localStorage.getItem('deploy_portal_onboarded_members') || '[]')
-    const origin = window.location.origin
-    const org = user?.organizationName || 'Engineering'
-
-    const processed = []
-    for (const m of membersList) {
-      let inviteToken = null
-      let inviteLink = null
-      try {
-        const res = await api('/users/invite', {
-          method: 'POST',
-          body: {
-            name: m.name || m.email.split('@')[0],
-            email: m.email.toLowerCase().trim(),
-            role: (m.role || 'Deployer').toUpperCase(),
-            roleTitle: m.roleTitle,
-          },
-        })
-        inviteToken = res?.user?.inviteToken
-        inviteLink = res?.inviteLink
-      } catch (err) {
-        console.warn('Could not invite member via API:', m.email, err.message)
-      }
-
-      const token = inviteToken || `inv_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`
-      const base = (import.meta.env.BASE_URL || '/').replace(/\/$/, '')
-      const link = inviteLink || `${origin}${base}/accept-invite?token=${token}&email=${encodeURIComponent(m.email)}&role=${encodeURIComponent(m.role || 'Deployer')}&org=${encodeURIComponent(org)}&inviter=${encodeURIComponent(user?.name || 'Super Admin')}`
-
-      processed.push({
-        id: `u-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        name: m.name || m.email.split('@')[0],
-        email: m.email.toLowerCase().trim(),
-        role: (m.role || 'Deployer').toUpperCase(),
-        roleTitle: m.roleTitle || (m.role === 'Admin' ? 'Admin Engineer' : m.role === 'Viewer' ? 'Telemetry Observer' : 'Platform Deployer'),
-        status: 'Invited',
-        inviteToken: token,
-        inviteLink: link,
-        invitedBy: user?.name || 'Super Admin',
-        invitedAt: new Date().toISOString(),
-      })
-    }
-
-    return processed
-  }
-
-  const updateOrganization = (newOrgName) => {
-    if (!newOrgName) return
-    const updatedUser = { ...user, organizationName: newOrgName }
-    setUser(updatedUser)
-    localStorage.setItem('deploy_portal_user', JSON.stringify(updatedUser))
-    localStorage.setItem('deploy_portal_organization', JSON.stringify({ name: newOrgName }))
+  // Re-reads the signed-in user (after 2FA is turned on or off, for example).
+  const refreshUser = async () => {
+    const me = await api('/auth/me')
+    if (!me) return
+    setUser((prev) => {
+      const next = { ...prev, ...me }
+      if (!me.supportSession) localStorage.setItem('deploy_portal_user', JSON.stringify(next))
+      return next
+    })
   }
 
   const updateProfile = async (profileData) => {
@@ -439,8 +411,10 @@ export function AuthProvider({ children }) {
     })
   }
 
-  const isSuperAdmin = user?.role?.toUpperCase() === 'SUPER_ADMIN' || user?.isSuperAdmin === true
-  const organizationName = user?.organizationName || 'Primary Workspace'
+  // Platform console access comes from the server only (platformRole: READONLY, SUPPORT or OWNER).
+  const platformRole = user?.platformRole ?? null
+  const isSuperAdmin = Boolean(platformRole)
+  const organizationName = user?.organizationName || ''
 
   return (
     <AuthContext.Provider
@@ -448,6 +422,7 @@ export function AuthProvider({ children }) {
         user,
         role: user?.role?.toUpperCase() || 'ADMIN',
         isSuperAdmin,
+        platformRole,
         organizationName,
         loading,
         login,
@@ -455,11 +430,11 @@ export function AuthProvider({ children }) {
         confirmEmail,
         loginWithOAuthCode,
         loginWithGoogleCode,
+        verifyMfa,
         resendConfirmation,
         acceptInvite,
-        onboardMembers,
-        updateOrganization,
         updateProfile,
+        refreshUser,
         changePassword,
         sendTestAlert,
         logout,

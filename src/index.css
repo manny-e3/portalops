@@ -42,8 +42,91 @@
   --color-status-failed-border: #FECACA;
 }
 
+/* --------------------------------------------------------------------------
+   App colour tokens. One name per role, a value per theme, so a component
+   written once (bg-app-surface, text-app-muted, border-app-line, …) is right
+   in both. Dark is the default theme; light is kept behind the toggle.
+   -------------------------------------------------------------------------- */
+@theme inline {
+  --color-app-bg: var(--app-bg);
+  --color-app-sidebar: var(--app-sidebar);
+  --color-app-surface: var(--app-surface);
+  --color-app-raised: var(--app-raised);
+  --color-app-hover: var(--app-hover);
+  --color-app-line: var(--app-line);
+  --color-app-line-strong: var(--app-line-strong);
+  --color-app-fg: var(--app-fg);
+  --color-app-muted: var(--app-muted);
+  --color-app-subtle: var(--app-subtle);
+  --color-app-accent: var(--app-accent);
+  --color-app-accent-hover: var(--app-accent-hover);
+  --color-app-accent-fg: var(--app-accent-fg);
+  --color-app-accent-soft: var(--app-accent-soft);
+  --color-app-accent-text: var(--app-accent-text);
+  --color-app-ok: var(--app-ok);
+  --color-app-ok-soft: var(--app-ok-soft);
+  --color-app-warn: var(--app-warn);
+  --color-app-warn-soft: var(--app-warn-soft);
+  --color-app-err: var(--app-err);
+  --color-app-err-soft: var(--app-err-soft);
+  --color-app-info: var(--app-info);
+  --color-app-info-soft: var(--app-info-soft);
+  --color-app-code: var(--app-code);
+}
+
 :root {
   color-scheme: light;
+  --app-bg: #F4F6F5;
+  --app-sidebar: #FFFFFF;
+  --app-surface: #FFFFFF;
+  --app-raised: #F0F3F2;
+  --app-hover: #EAEFED;
+  --app-line: #E2E8E5;
+  --app-line-strong: #C9D2CE;
+  --app-fg: #0B1512;
+  --app-muted: #4F5D58;
+  --app-subtle: #77847F;
+  --app-accent: #00875A;
+  --app-accent-hover: #00744D;
+  --app-accent-fg: #FFFFFF;
+  --app-accent-soft: #E3F5EC;
+  --app-accent-text: #007A52;
+  --app-ok: #15803D;
+  --app-ok-soft: #E7F6EC;
+  --app-warn: #B45309;
+  --app-warn-soft: #FDF3E1;
+  --app-err: #B91C1C;
+  --app-err-soft: #FDECEC;
+  --app-info: #1D4ED8;
+  --app-info-soft: #E8EEFD;
+  --app-code: #05090B;
+}
+
+html.dark {
+  --app-bg: #060B0E;
+  --app-sidebar: #070D10;
+  --app-surface: #0A1215;
+  --app-raised: #0E181C;
+  --app-hover: #132026;
+  --app-line: #16232A;
+  --app-line-strong: #23343C;
+  --app-fg: #F2F6F4;
+  --app-muted: #9AA8A3;
+  --app-subtle: #67766F;
+  --app-accent: #00DF8F;
+  --app-accent-hover: #2BE8A5;
+  --app-accent-fg: #04140D;
+  --app-accent-soft: rgba(0, 223, 143, 0.1);
+  --app-accent-text: #00DF8F;
+  --app-ok: #34D399;
+  --app-ok-soft: rgba(52, 211, 153, 0.1);
+  --app-warn: #FBBF24;
+  --app-warn-soft: rgba(251, 191, 36, 0.1);
+  --app-err: #F87171;
+  --app-err-soft: rgba(248, 113, 113, 0.1);
+  --app-info: #60A5FA;
+  --app-info-soft: rgba(96, 165, 250, 0.1);
+  --app-code: #05090B;
 }
 
 html.dark {
@@ -68,8 +151,8 @@ html, body {
 }
 
 body {
-  background-color: #FAFAFA;
-  color: #09090B;
+  background-color: var(--app-bg);
+  color: var(--app-fg);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -109,143 +192,9 @@ code, pre, .font-mono, [class*="font-mono"] {
   background: #3F3F46;
 }
 
-/* Light mode normalize overrides */
-html:not(.dark) [class*="bg-[#EDF0EE]"] {
-  background-color: #FAFAFA !important;
-}
-html:not(.dark) [class*="border-[#CDD4D0]"] {
-  border-color: #E4E4E7 !important;
-}
-html:not(.dark) [class*="border-[#E2E7E4]"] {
-  border-color: #F4F4F5 !important;
-}
-html:not(.dark) [class*="bg-[#F4F6F5]"] {
-  background-color: #F4F4F5 !important;
-}
-
-/* ==========================================================================
-   Comprehensive Dark Mode Engine (Slipway Obsidian Architecture)
-   ========================================================================== */
-html.dark body {
-  background-color: #07090D !important;
-  color: #F1F5F9 !important;
-}
-
-/* 1. Main Background Canvases */
-html.dark [class*="bg-[#FAFAFA]"],
-html.dark [class*="bg-[#F8FAFC]"],
-html.dark [class*="bg-[#EDF0EE]"],
-html.dark [class*="bg-zinc-50"],
-html.dark [class*="bg-slate-50"],
-html.dark [class*="bg-gray-50"] {
-  background-color: #07090D !important;
-}
-
-/* 2. Elevated Surfaces, Cards, and Containers */
-html.dark .bg-white,
-html.dark [class*="bg-white"]:not([class*="text-"]):not([class*="border-"]),
-html.dark [class*="bg-[#FFFFFF]"],
-html.dark [class*="bg-[#ffffff]"] {
-  background-color: #0E131B !important;
-}
-
-/* 3. Subdued / Inset / Table Header Backgrounds */
-html.dark [class*="bg-[#F4F6F5]"],
-html.dark [class*="bg-[#F4F4F5]"],
-html.dark [class*="bg-zinc-100"],
-html.dark [class*="bg-slate-100"],
-html.dark [class*="bg-gray-100"],
-html.dark [class*="bg-[#FAFBFB]"],
-html.dark [class*="bg-zinc-50/50"] {
-  background-color: #121822 !important;
-}
-
-/* 4. Precision Hairline Borders */
-html.dark [class*="border-[#CDD4D0]"],
-html.dark [class*="border-[#E2E7E4]"],
-html.dark [class*="border-[#EAEFEA]"],
-html.dark [class*="border-zinc-200"],
-html.dark [class*="border-zinc-100"],
-html.dark [class*="border-slate-200"],
-html.dark [class*="border-slate-100"],
-html.dark [class*="border-gray-200"],
-html.dark [class*="divide-zinc-200"],
-html.dark [class*="divide-slate-200"] {
-  border-color: #1A222D !important;
-}
-
-/* 5. Headings and Primary Technical Text */
-html.dark [class*="text-[#101d26]"],
-html.dark [class*="text-[#17202A]"],
-html.dark [class*="text-zinc-950"],
-html.dark [class*="text-zinc-900"],
-html.dark [class*="text-slate-900"],
-html.dark [class*="text-gray-900"] {
-  color: #F8FAFC !important;
-}
-
-/* 6. Secondary & Muted Technical Text */
-html.dark [class*="text-[#565f6b]"],
-html.dark [class*="text-[#5E6B76]"],
-html.dark [class*="text-zinc-600"],
-html.dark [class*="text-zinc-500"],
-html.dark [class*="text-slate-600"],
-html.dark [class*="text-slate-500"],
-html.dark [class*="text-gray-600"],
-html.dark [class*="text-gray-500"] {
-  color: #94A3B8 !important;
-}
-
-/* 7. Subdued / Tertiary Text */
-html.dark [class*="text-[#8F9CA7]"],
-html.dark [class*="text-zinc-400"],
-html.dark [class*="text-slate-400"],
-html.dark [class*="text-gray-400"] {
-  color: #64748B !important;
-}
-
-/* 8. Input Fields, Selects, and Textareas */
-html.dark input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]),
-html.dark select,
-html.dark textarea {
-  background-color: #090E15 !important;
-  border-color: #1C2634 !important;
-  color: #F8FAFC !important;
-}
-
-html.dark input::placeholder,
-html.dark textarea::placeholder {
-  color: #475569 !important;
-}
-
-/* 9. Tables */
-html.dark thead,
-html.dark thead tr,
-html.dark th {
-  background-color: #0E1520 !important;
-  color: #94A3B8 !important;
-  border-color: #1A222D !important;
-}
-
-html.dark tbody tr {
-  border-color: #1A222D !important;
-}
-
-html.dark tbody tr:hover {
-  background-color: #131A24 !important;
-}
-
-/* 10. Modals & Dialogs */
-html.dark [role="dialog"] > div,
-html.dark .modal-content {
-  background-color: #0E131B !important;
-  border-color: #1A222D !important;
-  color: #F8FAFC !important;
-}
-
-/* Scrollbars in Dark Mode */
+/* Scrollbars in dark mode */
 html.dark ::-webkit-scrollbar-track {
-  background: #090D14;
+  background: var(--app-bg);
 }
 html.dark ::-webkit-scrollbar-thumb {
   background: #1F2937;

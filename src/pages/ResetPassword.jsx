@@ -1,28 +1,14 @@
 import { useState, useEffect } from 'react'
 import { useNavigate, useSearchParams, Link } from 'react-router-dom'
-import {
-  AlertCircle,
-  Eye,
-  EyeOff,
-  CheckCircle2,
-  Lock,
-  Loader2,
-  Sun,
-  Moon,
-  ArrowLeft,
-  KeyRound
-} from 'lucide-react'
-import { SlipwayLogo } from '../components/SlipwayLogo'
-import { AuthSidePanel } from '../components/AuthSidePanel'
+import { AlertCircle, CheckCircle2, Eye, EyeOff, Loader2 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
-import { useTheme } from '../context/ThemeContext'
+import { AuthAlert, AuthShell, authInput, authLabel, authPrimaryBtn, authSecondaryBtn } from '../components/AuthShell'
 
 export function ResetPassword() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const token = searchParams.get('token') || ''
   const { verifyResetToken, resetPassword } = useAuth()
-  const { isDark, toggleTheme } = useTheme()
 
   const [verifying, setVerifying] = useState(true)
   const [tokenValid, setTokenValid] = useState(false)
@@ -75,8 +61,8 @@ export function ResetPassword() {
     e.preventDefault()
     setErrorMessage(null)
 
-    if (newPassword.length < 6) {
-      setErrorMessage('Password must be at least 6 characters long.')
+    if (newPassword.length < 8 || !/[A-Za-z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
+      setErrorMessage('Password must be at least 8 characters, with a letter and a number.')
       return
     }
 
@@ -99,214 +85,125 @@ export function ResetPassword() {
     }
   }
 
+  const title = verifying ? 'Checking your link' : isSuccess ? 'Password updated' : !tokenValid ? 'This link doesn’t work' : 'Choose a new password'
+  const eyeBtn = 'absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-md flex items-center justify-center text-zinc-500 hover:text-zinc-200 transition-colors cursor-pointer'
+
   return (
-    <div className="min-h-screen flex bg-white dark:bg-[#0D1117] selection:bg-[#005459] selection:text-white transition-colors duration-200">
-      {/* 1. Left Column: Reset Password Form */}
-      <div className="w-full lg:w-1/2 flex flex-col justify-between p-4 sm:p-8 lg:p-14 xl:p-16 min-h-screen text-zinc-900 dark:text-zinc-100">
-        {/* Top Navbar */}
-        <div className="flex items-center justify-between w-full">
-          <Link to="/" className="flex items-center gap-2 group">
-            <SlipwayLogo size="sm" />
-            <span className="font-bold text-lg tracking-tight text-zinc-900 dark:text-white">
-              PortalOps
-            </span>
+    <AuthShell
+      docTitle="Choose a new password"
+      title={title}
+      subtitle={
+        !verifying && !isSuccess && tokenValid ? (
+          userEmail ? (
+            <>
+              For <strong className="text-white font-medium break-all">{userEmail}</strong>
+            </>
+          ) : (
+            'Choose a password with at least 8 characters, including a letter and a number.'
+          )
+        ) : null
+      }
+    >
+      {verifying ? (
+        <div className="py-10 flex items-center gap-3 text-[15px] text-zinc-400" role="status">
+          <Loader2 className="w-5 h-5 animate-spin text-[#00DF8F]" aria-hidden="true" />
+          Verifying your reset link…
+        </div>
+      ) : isSuccess ? (
+        <div className="space-y-6">
+          <div className="w-12 h-12 rounded-full bg-[#00DF8F]/10 border border-[#00DF8F]/30 flex items-center justify-center text-[#00DF8F]">
+            <CheckCircle2 className="w-6 h-6" aria-hidden="true" />
+          </div>
+          <p className="text-[15px] text-zinc-400 leading-relaxed">Your password has been updated. All existing active sessions have been signed out.</p>
+          <Link to="/login" className={authPrimaryBtn}>
+            Sign in with new password
           </Link>
-
-          <div className="flex items-center gap-3">
-            <Link
-              to="/login"
-              className="text-xs font-medium text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white transition-colors flex items-center gap-1"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Back to sign in</span>
+        </div>
+      ) : !tokenValid ? (
+        <div className="space-y-6">
+          <div className="w-12 h-12 rounded-full bg-rose-500/10 border border-rose-500/30 flex items-center justify-center text-rose-300">
+            <AlertCircle className="w-6 h-6" aria-hidden="true" />
+          </div>
+          <p className="text-[15px] text-zinc-400 leading-relaxed">
+            {verifyError || 'This password reset link is invalid or has expired. Password reset links expire after 60 minutes.'}
+          </p>
+          <div className="space-y-3">
+            <Link to="/forgot-password" className={authPrimaryBtn}>
+              Request a new link
             </Link>
-
-            <button
-              type="button"
-              onClick={toggleTheme}
-              className="w-8 h-8 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 flex items-center justify-center text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors cursor-pointer shadow-2xs"
-              title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-              aria-label="Toggle theme"
-            >
-              {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
-            </button>
+            <Link to="/login" className={authSecondaryBtn}>
+              Back to sign in
+            </Link>
           </div>
         </div>
-
-        {/* Center Container */}
-        <div className="w-full max-w-[420px] mx-auto my-auto py-8">
-          {verifying ? (
-            <div className="py-12 flex flex-col items-center justify-center text-center space-y-3">
-              <Loader2 className="w-8 h-8 text-blue-600 animate-spin" />
-              <p className="text-sm text-zinc-600 dark:text-zinc-400 font-medium">
-                Verifying reset token...
-              </p>
-            </div>
-          ) : isSuccess ? (
-            <div className="space-y-5 text-left">
-              <div className="w-12 h-12 rounded-full bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
-                <CheckCircle2 className="w-6 h-6" />
-              </div>
-
-              <div>
-                <h1 className="text-2xl font-extrabold text-zinc-900 dark:text-white tracking-tight">
-                  Password updated
-                </h1>
-                <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 mt-2 leading-relaxed">
-                  Your password has been securely updated. All existing active sessions have been signed out.
-                </p>
-              </div>
-
-              <div className="pt-2">
-                <Link
-                  to="/login"
-                  className="w-full h-10 rounded-lg bg-[#005459] hover:bg-[#004246] active:bg-[#003538] text-white font-semibold text-xs flex items-center justify-center transition-colors shadow-xs"
-                >
-                  Sign in with new password
-                </Link>
+      ) : (
+        <>
+          <AuthAlert id="reset-error">{errorMessage}</AuthAlert>
+          <form onSubmit={handleSubmit} className="space-y-5" aria-describedby={errorMessage ? 'reset-error' : undefined}>
+            <div>
+              <label htmlFor="reset-new" className={authLabel}>
+                New password
+              </label>
+              <div className="relative">
+                <input
+                  id="reset-new"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  required
+                  value={newPassword}
+                  onChange={(e) => {
+                    setNewPassword(e.target.value)
+                    if (errorMessage) setErrorMessage(null)
+                  }}
+                  placeholder="8+ characters, a letter and a number"
+                  className={`${authInput} pr-12`}
+                />
+                <button type="button" onClick={() => setShowPassword(!showPassword)} className={eyeBtn} aria-label={showPassword ? 'Hide password' : 'Show password'}>
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
               </div>
             </div>
-          ) : !tokenValid ? (
-            <div className="space-y-5 text-left">
-              <div className="w-12 h-12 rounded-full bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 flex items-center justify-center text-rose-600 dark:text-rose-400">
-                <AlertCircle className="w-6 h-6" />
-              </div>
-
-              <div>
-                <h1 className="text-2xl font-extrabold text-zinc-900 dark:text-white tracking-tight">
-                  Invalid or expired link
-                </h1>
-                <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 mt-2 leading-relaxed">
-                  {verifyError || 'This password reset link is invalid or has expired. Password reset links expire after 60 minutes.'}
-                </p>
-              </div>
-
-              <div className="pt-2 space-y-2">
-                <Link
-                  to="/forgot-password"
-                  className="w-full h-10 rounded-lg bg-[#005459] hover:bg-[#004246] active:bg-[#003538] text-white font-semibold text-xs flex items-center justify-center transition-colors shadow-xs"
+            <div>
+              <label htmlFor="reset-confirm" className={authLabel}>
+                Confirm new password
+              </label>
+              <div className="relative">
+                <input
+                  id="reset-confirm"
+                  type={showConfirmPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  required
+                  value={confirmPassword}
+                  onChange={(e) => {
+                    setConfirmPassword(e.target.value)
+                    if (errorMessage) setErrorMessage(null)
+                  }}
+                  placeholder="Type it again"
+                  className={`${authInput} pr-12`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                  className={eyeBtn}
+                  aria-label={showConfirmPassword ? 'Hide password' : 'Show password'}
                 >
-                  Request a new link
-                </Link>
-
-                <Link
-                  to="/login"
-                  className="block w-full text-center text-xs text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 py-1.5 transition-colors"
-                >
-                  Back to sign in
-                </Link>
+                  {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
               </div>
             </div>
-          ) : (
-            <>
-              <div className="text-left mb-6">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#005459]/15 dark:bg-[#005459]/30 border border-[#005459]/30 text-[#005459] dark:text-teal-300 text-xs font-medium mb-2">
-                  <KeyRound className="w-3.5 h-3.5" />
-                  <span>Verified Reset Token</span>
-                </div>
-
-                <h1 className="text-3xl font-extrabold text-zinc-900 dark:text-white tracking-tight">
-                  Set new password
-                </h1>
-                <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 mt-1">
-                  {userEmail ? (
-                    <>Updating credentials for <strong className="font-mono text-zinc-900 dark:text-white">{userEmail}</strong></>
-                  ) : (
-                    'Choose a password with at least 6 characters.'
-                  )}
-                </p>
-              </div>
-
-              {/* Error Banner */}
-              {errorMessage && (
-                <div className="mb-4 p-3.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-400 text-xs flex items-center gap-2.5 leading-relaxed">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{errorMessage}</span>
-                </div>
+            <button type="submit" disabled={isSubmitting || !newPassword || !confirmPassword} className={authPrimaryBtn}>
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  <span>Updating password…</span>
+                </>
+              ) : (
+                <span>Update password</span>
               )}
-
-              <form onSubmit={handleSubmit} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1.5">
-                    New Password
-                  </label>
-                  <div className="relative">
-                    <input
-                      type={showPassword ? 'text' : 'password'}
-                      required
-                      value={newPassword}
-                      onChange={(e) => {
-                        setNewPassword(e.target.value)
-                        if (errorMessage) setErrorMessage(null)
-                      }}
-                      placeholder="Min 6 characters"
-                      className="w-full h-11 pl-3.5 pr-10 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white text-sm outline-none transition-all focus:border-[#005459] focus:ring-2 focus:ring-[#005459]/20 dark:focus:border-teal-400 dark:focus:ring-teal-400/20 placeholder:text-zinc-400"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
-                    >
-                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1.5">
-                    Confirm New Password
-                  </label>
-                  <div className="relative">
-                    <input
-                      type={showConfirmPassword ? 'text' : 'password'}
-                      required
-                      value={confirmPassword}
-                      onChange={(e) => {
-                        setConfirmPassword(e.target.value)
-                        if (errorMessage) setErrorMessage(null)
-                      }}
-                      placeholder="Repeat new password"
-                      className="w-full h-11 pl-3.5 pr-10 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white text-sm outline-none transition-all focus:border-[#005459] focus:ring-2 focus:ring-[#005459]/20 dark:focus:border-teal-400 dark:focus:ring-teal-400/20 placeholder:text-zinc-400"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
-                    >
-                      {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="pt-2">
-                  <button
-                    type="submit"
-                    disabled={isSubmitting || !newPassword || !confirmPassword}
-                    className="w-full h-10 rounded-lg bg-[#005459] hover:bg-[#004246] active:bg-[#003538] dark:bg-[#005459] dark:hover:bg-[#00686E] text-white font-semibold text-xs tracking-wide shadow-xs transition-colors cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50"
-                  >
-                    {isSubmitting ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>Updating Password...</span>
-                      </>
-                    ) : (
-                      <span>Update Password &amp; Sign In</span>
-                    )}
-                  </button>
-                </div>
-              </form>
-            </>
-          )}
-        </div>
-
-        {/* Bottom Trust Note */}
-        <div className="w-full text-center text-xs text-zinc-400 py-2">
-          Protected by AES-256-GCM encryption &amp; zero root key storage.
-        </div>
-      </div>
-
-      {/* 2. Right Column: Ploi-Grade Feature Panel */}
-      <AuthSidePanel />
-    </div>
+            </button>
+          </form>
+        </>
+      )}
+    </AuthShell>
   )
 }

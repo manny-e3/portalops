@@ -1,378 +1,222 @@
-import { useState, useEffect } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
-import {
-  MessageSquare,
-  Shield,
-  Clock,
-  Send,
-  CheckCircle2,
-  ExternalLink,
-  LifeBuoy,
-  Mail,
-  Copy,
-  Check,
-  AlertCircle,
-  Handshake,
-  Server,
-  Building2
-} from 'lucide-react'
-import { PublicNav } from '../components/PublicNav'
-import { PublicFooter } from '../components/PublicFooter'
+import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { AlertCircle, BookOpen, Building2, Check, CheckCircle2, Copy, LifeBuoy, Loader2, Mail, ShieldAlert } from 'lucide-react'
+import { SiteLayout } from '../components/site/SiteLayout'
+import { ButtonLink, Card, Container, PageHero, Section, buttonClass } from '../components/site/ui'
+
+const INBOX = 'info@portalops.online'
+
+// Values are what the support inbox files messages under; other pages link here with ?category=.
+const CATEGORIES = [
+  ['support', 'Technical support'],
+  ['feature', 'Feature request'],
+  ['enterprise', 'Enterprise plan'],
+  ['hosting-provider', 'Hosting company partnership'],
+  ['internal-tools', 'Internal developer platform'],
+  ['partnership', 'Tooling and integrations'],
+  ['custom', 'Custom setup'],
+  ['security', 'Security vulnerability'],
+]
+
+const fieldCls =
+  'w-full rounded-lg border border-white/10 bg-[#05090B] px-3.5 text-[15px] text-white placeholder:text-zinc-600 focus:outline-none focus:border-[#00DF8F]/60 focus:ring-2 focus:ring-[#00DF8F]/25 transition-colors'
+const labelCls = 'block text-[14px] font-medium text-zinc-200 mb-2'
+
+const CHANNELS = [
+  { icon: LifeBuoy, title: 'Support', text: 'Problems with a deploy, a server connection or your account. Include the deploy number if you have one.' },
+  { icon: Building2, title: 'Sales and partnerships', text: 'Enterprise plans, hosting companies offering PortalOps to their customers, and internal platforms.' },
+  { icon: ShieldAlert, title: 'Security reports', text: 'Choose “Security vulnerability” below, or email us. Please give us time to fix an issue before you share it.' },
+]
 
 export function ContactView() {
   const [searchParams] = useSearchParams()
   const paramCategory = searchParams.get('category') || 'support'
   const paramSubject = searchParams.get('subject') || ''
 
-  const [formData, setFormData] = useState({
-    name: '',
-    email: '',
-    category: paramCategory,
-    subject: paramSubject,
-    message: ''
-  })
-
-  useEffect(() => {
-    if (paramCategory && paramCategory !== formData.category) {
-      setFormData(prev => ({
-        ...prev,
-        category: paramCategory,
-        subject: prev.subject || paramSubject
-      }))
-    }
-  }, [paramCategory, paramSubject])
+  const [formData, setFormData] = useState({ name: '', email: '', category: paramCategory, subject: paramSubject, message: '' })
   const [submitted, setSubmitted] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
   const [successMsg, setSuccessMsg] = useState('')
-  const [copiedEmail, setCopiedEmail] = useState(false)
+  const [copied, setCopied] = useState(false)
 
-  const handleCopyEmail = () => {
-    navigator.clipboard?.writeText('info@portalops.online')
-    setCopiedEmail(true)
-    setTimeout(() => setCopiedEmail(false), 2000)
+  // A link from another page (e.g. "Talk to us") picks the category and subject.
+  useEffect(() => {
+    setFormData((prev) => ({ ...prev, category: paramCategory, subject: prev.subject || paramSubject }))
+  }, [paramCategory, paramSubject])
+
+  // A category we don't list (from an old link) still shows in the select.
+  const categories = CATEGORIES.some(([v]) => v === formData.category) ? CATEGORIES : [...CATEGORIES, [formData.category, formData.category]]
+
+  const set = (key) => (e) => setFormData((prev) => ({ ...prev, [key]: e.target.value }))
+
+  const copyEmail = () => {
+    navigator.clipboard?.writeText(INBOX)
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
   }
 
   const handleSubmit = async (e) => {
     e.preventDefault()
     setIsSubmitting(true)
     setErrorMsg('')
-
     try {
       const res = await fetch('/api/v1/contact', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json'
-        },
-        body: JSON.stringify(formData)
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(formData),
       })
-
       const data = await res.json().catch(() => ({}))
-
       if (!res.ok || data.ok === false) {
-        throw new Error(data?.error?.message || 'Failed to dispatch inquiry. Please email info@portalops.online directly.')
+        const fields = data?.error?.details?.fields
+        const detail = Array.isArray(fields) && fields.length ? fields.map((f) => `${f.field.replace(/^body\./, '')} ${f.message}`).join('; ') : null
+        throw new Error(detail || data?.error?.message || `Your message wasn't sent. You can email ${INBOX} instead.`)
       }
-
       setSubmitted(true)
-      setSuccessMsg(data.message || 'Your message has been successfully delivered.')
+      setSuccessMsg(data.message || 'Thanks, your message reached the PortalOps team. We will reply by email.')
     } catch (err) {
-      setErrorMsg(err.message || 'Unable to connect to the mail gateway. You can send an email directly to info@portalops.online.')
+      setErrorMsg(err.message || `We couldn't reach the server. You can email ${INBOX} instead.`)
     } finally {
       setIsSubmitting(false)
     }
   }
 
+  const reset = () => {
+    setSubmitted(false)
+    setSuccessMsg('')
+    setFormData((prev) => ({ ...prev, subject: '', message: '' }))
+  }
+
   return (
-    <div className="min-h-screen font-sans flex flex-col relative overflow-x-clip bg-[#061014] text-white selection:bg-[#00DF8F] selection:text-zinc-950">
-      <div
-        className="absolute top-0 right-1/4 w-[800px] h-[600px] pointer-events-none blur-[150px] -z-10 opacity-50"
-        style={{
-          background: 'radial-gradient(circle, rgba(0, 84, 89, 0.40) 0%, transparent 70%)'
-        }}
+    <SiteLayout title="Contact">
+      <PageHero
+        eyebrow="Contact"
+        title="Talk to the people who build PortalOps."
+        lead="Messages go straight to our team's inbox, and we answer by email. For how-to questions, the docs are usually faster."
       />
 
-      <PublicNav />
-
-      {/* Header */}
-      <section className="pt-16 pb-12 px-4 sm:px-6 md:px-12 max-w-[1240px] mx-auto w-full text-center">
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs bg-white/5 border border-white/10 text-teal-300 mb-6">
-          <LifeBuoy className="w-3.5 h-3.5 text-[#00DF8F]" />
-          <span>Support &amp; Inquiries</span>
-        </div>
-
-        <h1 className="text-3xl sm:text-5xl font-black tracking-tight text-white max-w-3xl mx-auto">
-          We're here to help you ship.
-        </h1>
-
-        <p className="mt-4 text-zinc-400 text-sm sm:text-base max-w-xl mx-auto leading-relaxed">
-          Have questions about server architecture, custom cloud setups, or need technical assistance? Inquiries drop directly to our core maintainers.
-        </p>
-      </section>
-
-      {/* Content Form & Channels Grid */}
-      <section className="py-8 pb-24 px-4 sm:px-6 max-w-[1240px] mx-auto w-full">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
-
-          {/* Left Column: Form */}
-          <div className="lg:col-span-7 bg-[#081419] border border-white/10 rounded-3xl p-4 sm:p-8 sm:p-10 text-left">
-            <div className="flex items-center justify-between mb-2">
-              <h2 className="text-xl font-bold text-white">Send us a message</h2>
-
-            </div>
-
-
-            {/* Direct Email Routing Banner */}
-
-
-            {errorMsg && (
-              <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300 flex items-start gap-2.5 mb-5">
-                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-                <div className="space-y-1">
-                  <div>{errorMsg}</div>
-                  <div>
-                    <a
-                      href={`mailto:info@portalops.online?subject=${encodeURIComponent(formData.subject || 'PortalOps Inquiry')}&body=${encodeURIComponent(formData.message || '')}`}
-                      className="text-white underline font-semibold"
-                    >
-                      Click here to email info@portalops.online directly
-                    </a>
-                  </div>
-                </div>
-              </div>
-            )}
-
+      <Section>
+        <Container className="grid lg:grid-cols-[1.35fr_1fr] gap-10 items-start">
+          <Card className="p-6 sm:p-9">
             {submitted ? (
-              <div className="p-8 rounded-2xl bg-teal-500/10 border border-teal-500/30 text-center space-y-4">
-                <CheckCircle2 className="w-12 h-12 text-[#00DF8F] mx-auto" />
-                <h3 className="text-lg font-bold text-white">Message Sent Successfully</h3>
-                <p className="text-xs text-zinc-300 max-w-md mx-auto leading-relaxed">
-                  {successMsg || `Thank you for reaching out. We have received your message and will get back to you soon.`}
-                </p>
-                <div className="pt-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSubmitted(false)
-                      setErrorMsg('')
-                      setFormData({ name: '', email: '', category: 'support', subject: '', message: '' })
-                    }}
-                    className="px-5 py-2.5 rounded-xl bg-[#005459] hover:bg-[#004246] text-white text-xs font-semibold cursor-pointer transition-all shadow-md"
-                  >
-                    Send Another Message
-                  </button>
-                </div>
+              <div className="py-10 text-center" role="status">
+                <CheckCircle2 className="w-10 h-10 mx-auto text-[#00DF8F]" aria-hidden="true" />
+                <h2 className="mt-5 text-[22px] font-semibold text-white">Message sent</h2>
+                <p className="mt-3 max-w-[420px] mx-auto text-[15px] leading-relaxed text-zinc-400">{successMsg}</p>
+                <p className="mt-1 text-[14px] text-zinc-500">We'll reply to {formData.email}.</p>
+                <button type="button" onClick={reset} className={`${buttonClass('secondary', 'md')} mt-8`}>
+                  Send another message
+                </button>
               </div>
             ) : (
-              <form onSubmit={handleSubmit} className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-zinc-300">Your Name <span className="text-rose-400">*</span></label>
-                    <input
-                      type="text"
-                      required
-                      value={formData.name}
-                      onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                      placeholder="Alex Developer"
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#040A0D] border border-white/10 text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-[#00DF8F]/60"
-                    />
-                  </div>
+              <form onSubmit={handleSubmit}>
+                <h2 className="text-[20px] font-semibold text-white">Send us a message</h2>
+                <p className="mt-1.5 text-[14px] text-zinc-500">All fields except subject are required.</p>
 
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-zinc-300">Email Address <span className="text-rose-400">*</span></label>
-                    <input
-                      type="email"
-                      required
-                      value={formData.email}
-                      onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                      placeholder="alex@company.com"
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#040A0D] border border-white/10 text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-[#00DF8F]/60"
-                    />
+                {errorMsg && (
+                  <div role="alert" className="mt-6 flex gap-3 rounded-lg border border-rose-500/30 bg-rose-500/10 p-4 text-[14px] text-rose-200">
+                    <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-rose-400" aria-hidden="true" />
+                    <div>
+                      <p>{errorMsg}</p>
+                      <a
+                        href={`mailto:${INBOX}?subject=${encodeURIComponent(formData.subject || 'PortalOps inquiry')}&body=${encodeURIComponent(formData.message || '')}`}
+                        className="mt-1.5 inline-block font-medium text-white underline underline-offset-2"
+                      >
+                        Email {INBOX} instead
+                      </a>
+                    </div>
+                  </div>
+                )}
+
+                <div className="mt-7 grid sm:grid-cols-2 gap-5">
+                  <div>
+                    <label htmlFor="contact-name" className={labelCls}>Name</label>
+                    <input id="contact-name" type="text" required maxLength={191} autoComplete="name" value={formData.name} onChange={set('name')} className={`${fieldCls} h-11`} />
+                  </div>
+                  <div>
+                    <label htmlFor="contact-email" className={labelCls}>Work email</label>
+                    <input id="contact-email" type="email" required autoComplete="email" value={formData.email} onChange={set('email')} className={`${fieldCls} h-11`} />
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-zinc-300">Category</label>
-                    <select
-                      value={formData.category}
-                      onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#040A0D] border border-white/10 text-xs text-white focus:outline-none focus:border-[#00DF8F]/60"
-                    >
-                      <option value="hosting-provider">Hosting &amp; Cloud Provider Partnership (Turnkey PaaS Layer)</option>
-                      <option value="internal-tools">Internal Developer Platform (IDP for Company Internal Tools)</option>
-                      <option value="partnership">Developer Tooling &amp; Ecosystem Integration</option>
-                      <option value="support">Technical Support</option>
-                      <option value="custom">Enterprise &amp; Custom Cloud</option>
-                      <option value="feature">Feature Request</option>
-                      <option value="security">Security Vulnerability</option>
+                <div className="mt-5 grid sm:grid-cols-2 gap-5">
+                  <div>
+                    <label htmlFor="contact-category" className={labelCls}>Topic</label>
+                    <select id="contact-category" value={formData.category} onChange={set('category')} className={`${fieldCls} h-11`}>
+                      {categories.map(([value, label]) => (
+                        <option key={value} value={value}>{label}</option>
+                      ))}
                     </select>
                   </div>
-
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-zinc-300">Subject <span className="text-rose-400">*</span></label>
-                    <input
-                      type="text"
-                      required
-                      value={formData.subject}
-                      onChange={(e) => setFormData({ ...formData, subject: e.target.value })}
-                      placeholder="e.g. Hosting provider partnership proposal"
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#040A0D] border border-white/10 text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-[#00DF8F]/60"
-                    />
+                  <div>
+                    <label htmlFor="contact-subject" className={labelCls}>
+                      Subject <span className="font-normal text-zinc-500">(optional)</span>
+                    </label>
+                    <input id="contact-subject" type="text" maxLength={200} value={formData.subject} onChange={set('subject')} className={`${fieldCls} h-11`} />
                   </div>
                 </div>
 
-                {/* Dynamic Category Context Banner */}
-                {formData.category === 'hosting-provider' && (
-                  <div className="p-3.5 rounded-xl bg-teal-500/10 border border-teal-500/25 text-xs text-teal-300 flex items-start gap-2.5">
-                    <Server className="w-4 h-4 text-[#00DF8F] shrink-0 mt-0.5" />
-                    <div className="space-y-0.5">
-                      <div className="font-bold text-white">Hosting &amp; Infrastructure Partner Track</div>
-                      <div className="text-zinc-300">Inquire about bundling PortalOps as a 1-click cloud image or turnkey PaaS control panel for your VPS &amp; Bare-Metal customer fleet.</div>
-                    </div>
-                  </div>
-                )}
-
-                {formData.category === 'internal-tools' && (
-                  <div className="p-3.5 rounded-xl bg-[#00DF8F]/10 border border-[#00DF8F]/25 text-xs text-[#00DF8F] flex items-start gap-2.5">
-                    <Building2 className="w-4 h-4 text-[#00DF8F] shrink-0 mt-0.5" />
-                    <div className="space-y-0.5">
-                      <div className="font-bold text-white">Internal Developer Platform (IDP) Track</div>
-                      <div className="text-zinc-300">Inquire about running PortalOps across your company's private VPCs to deploy internal microservices, dashboards, and staging fleets securely with zero root exposure.</div>
-                    </div>
-                  </div>
-                )}
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-zinc-300">Message <span className="text-rose-400">*</span></label>
+                <div className="mt-5">
+                  <label htmlFor="contact-message" className={labelCls}>Message</label>
                   <textarea
-                    rows={5}
+                    id="contact-message"
                     required
+                    rows={7}
+                    maxLength={10000}
                     value={formData.message}
-                    onChange={(e) => setFormData({ ...formData, message: e.target.value })}
-                    placeholder="Provide details on your architecture, question, or inquiry..."
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#040A0D] border border-white/10 text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-[#00DF8F]/60 resize-none"
+                    onChange={set('message')}
+                    placeholder={formData.category === 'support' ? 'What happened, which project or server, and the deploy number if you have one.' : ''}
+                    className={`${fieldCls} py-3 leading-relaxed resize-y`}
                   />
                 </div>
 
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="w-full h-11 rounded-xl bg-[#00DF8F] hover:bg-[#00c57d] text-zinc-950 font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg shadow-emerald-950/40 disabled:opacity-50"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>{isSubmitting ? 'Please Wait...' : 'Submit'}</span>
-                </button>
+                <div className="mt-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <p className="text-[13px] text-zinc-500">We use your details only to answer this message.</p>
+                  <button type="submit" disabled={isSubmitting} className={buttonClass('primary', 'lg')}>
+                    {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : null}
+                    {isSubmitting ? 'Sending…' : 'Send message'}
+                  </button>
+                </div>
               </form>
             )}
-          </div>
+          </Card>
 
-          {/* Right Column: Community & Support Channels */}
-          <div className="lg:col-span-5 space-y-6 text-left">
-
-
-            {/* Card 1: Hosting & Cloud Providers */}
-            <div className="p-6 rounded-2xl bg-[#081419] border border-teal-500/30 space-y-3">
-              <div className="flex items-center gap-2 text-teal-300 text-xs font-mono uppercase font-bold">
-                <Server className="w-4 h-4 text-[#00DF8F]" />
-                <span>Hosting Companies &amp; Cloud</span>
+          <div className="space-y-5">
+            <Card className="p-6">
+              <div className="flex items-center gap-2.5 text-[15px] font-semibold text-white">
+                <Mail className="w-4 h-4 text-[#00DF8F]" aria-hidden="true" />
+                Prefer email?
               </div>
-              <h3 className="text-lg font-bold text-white">Turnkey PaaS Layer</h3>
-              <p className="text-xs text-zinc-400 leading-relaxed">
-                Offer your VPS, Bare Metal, and hosting customers an automated zero-downtime push-to-deploy experience. Inquire about 1-click marketplace listing, cloud-init templates, and turnkey server onboarding.
-              </p>
-              <div className="pt-1">
-                <button
-                  type="button"
-                  onClick={() => setFormData(prev => ({ ...prev, category: 'hosting-provider', subject: 'Hosting Company Partnership Inquiry' }))}
-                  className="text-xs text-[#00DF8F] hover:underline font-semibold flex items-center gap-1 cursor-pointer"
-                >
-                  <span>Select Hosting Provider category</span>
-                  <ExternalLink className="w-3 h-3" />
+              <div className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-[#05090B] px-3.5 py-2.5">
+                <a href={`mailto:${INBOX}`} className="font-mono text-[14px] text-zinc-200 hover:text-white">{INBOX}</a>
+                <button type="button" onClick={copyEmail} className="inline-flex items-center gap-1.5 text-[13px] text-zinc-400 hover:text-white cursor-pointer" aria-label="Copy email address">
+                  {copied ? <Check className="w-4 h-4 text-[#00DF8F]" aria-hidden="true" /> : <Copy className="w-4 h-4" aria-hidden="true" />}
+                  <span aria-live="polite">{copied ? 'Copied' : 'Copy'}</span>
                 </button>
               </div>
-            </div>
+            </Card>
 
-            {/* Card 2: Internal Developer Platform (IDP) */}
-            <div className="p-6 rounded-2xl bg-[#081419] border border-[#00DF8F]/30 space-y-3">
-              <div className="flex items-center gap-2 text-[#00DF8F] text-xs font-mono uppercase font-bold">
-                <Building2 className="w-4 h-4 text-[#00DF8F]" />
-                <span>Companies &amp; Internal Tools</span>
-              </div>
-              <h3 className="text-lg font-bold text-white">Internal Developer Platform</h3>
-              <p className="text-xs text-zinc-400 leading-relaxed">
-                Deploy company internal tools, microservices, and staging fleets across private VPCs. Keep root credentials locked down while granting developers automated push-to-deploy access.
-              </p>
-              <div className="pt-1">
-                <button
-                  type="button"
-                  onClick={() => setFormData(prev => ({ ...prev, category: 'internal-tools', subject: 'Internal Developer Platform Inquiry' }))}
-                  className="text-xs text-[#00DF8F] hover:underline font-semibold flex items-center gap-1 cursor-pointer"
-                >
-                  <span>Select Internal Tools (IDP) category</span>
-                  <ExternalLink className="w-3 h-3" />
-                </button>
-              </div>
-            </div>
+            {CHANNELS.map((c) => (
+              <Card key={c.title} className="p-6">
+                <div className="flex items-center gap-2.5 text-[15px] font-semibold text-white">
+                  <c.icon className="w-4 h-4 text-[#00DF8F]" aria-hidden="true" />
+                  {c.title}
+                </div>
+                <p className="mt-2.5 text-[14px] leading-relaxed text-zinc-400">{c.text}</p>
+              </Card>
+            ))}
 
-            <div className="p-6 rounded-2xl bg-[#081419] border border-white/10 space-y-3">
-              <div className="flex items-center gap-2 text-teal-300 text-xs font-mono uppercase font-bold">
-                <Clock className="w-4 h-4 text-[#00DF8F]" />
-                <span>Response SLA</span>
+            <Card className="p-6">
+              <div className="flex items-center gap-2.5 text-[15px] font-semibold text-white">
+                <BookOpen className="w-4 h-4 text-[#00DF8F]" aria-hidden="true" />
+                Looking for how-to?
               </div>
-              <h3 className="text-lg font-bold text-white">Under 24-Hour Reply Time</h3>
-              <p className="text-xs text-zinc-400 leading-relaxed">
-                We know how critical infrastructure is. If you run into deployment or symlink issues, our core engineers respond promptly with actionable troubleshooting.
-              </p>
-            </div>
-
-            <div className="p-6 rounded-2xl bg-[#081419] border border-white/10 space-y-3">
-              <div className="flex items-center gap-2 text-purple-300 text-xs font-mono uppercase font-bold">
-                <MessageSquare className="w-4 h-4 text-purple-400" />
-                <span>Community Channels</span>
-              </div>
-              <h3 className="text-lg font-bold text-white">Discord &amp; GitHub Discussions</h3>
-              <p className="text-xs text-zinc-400 leading-relaxed">
-                Join hundreds of engineers discussing cloud setups, deployment recipes, Nginx configurations, and cost optimizations.
-              </p>
-              <div className="pt-2 flex flex-wrap gap-2 text-xs">
-                <a
-                  href="https://discord.gg"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-white flex items-center gap-1.5 transition-colors"
-                >
-                  <span>Discord Community</span>
-                  <ExternalLink className="w-3 h-3 text-zinc-400" />
-                </a>
-                <a
-                  href="https://github.com"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-white flex items-center gap-1.5 transition-colors"
-                >
-                  <span>GitHub Discussions</span>
-                  <ExternalLink className="w-3 h-3 text-zinc-400" />
-                </a>
-              </div>
-            </div>
-
-            <div className="p-6 rounded-2xl bg-[#081419] border border-white/10 space-y-3">
-              <div className="flex items-center gap-2 text-sky-300 text-xs font-mono uppercase font-bold">
-                <Shield className="w-4 h-4 text-[#00DF8F]" />
-                <span>Security Disclosures</span>
-              </div>
-              <h3 className="text-lg font-bold text-white">Responsible Security Reports</h3>
-              <p className="text-xs text-zinc-400 leading-relaxed">
-                Found a potential vulnerability? We take security seriously. Read our <Link to="/security" className="text-teal-300 underline underline-offset-2">Security Whitepaper</Link> or email security@portalops.online directly.
-              </p>
-            </div>
+              <p className="mt-2.5 text-[14px] leading-relaxed text-zinc-400">Server setup, webhooks, API tokens and rollbacks are covered step by step.</p>
+              <ButtonLink to="/docs" tone="secondary" arrow className="mt-5">Read the docs</ButtonLink>
+            </Card>
           </div>
-
-        </div>
-      </section>
-
-      <PublicFooter />
-    </div>
+        </Container>
+      </Section>
+    </SiteLayout>
   )
 }

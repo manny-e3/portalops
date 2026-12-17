@@ -31,9 +31,12 @@ import {
   SecurityArchitecture,
   DocsView,
   FeaturesView,
+  PricingView,
   IntegrationsView,
   ChangelogView,
   ContactView,
+  SupportViewStart,
+  BillingView,
 } from './pages'
 
 function ProtectedRoute({ children }) {
@@ -70,6 +73,7 @@ export default function App() {
             <Route path="/" element={<LandingPage />} />
             <Route path="/docs" element={<DocsView />} />
             <Route path="/features" element={<FeaturesView />} />
+            <Route path="/pricing" element={<PricingView />} />
             <Route path="/integrations" element={<IntegrationsView />} />
             <Route path="/changelog" element={<ChangelogView />} />
             <Route path="/contact" element={<ContactView />} />
@@ -87,6 +91,7 @@ export default function App() {
             <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="/accept-invite" element={<AcceptInvite />} />
+            <Route path="/support-view" element={<SupportViewStart />} />
 
             {/* Super Admin Guided Onboarding Route */}
             <Route
@@ -120,6 +125,7 @@ export default function App() {
               <Route path="/teams/:tab" element={<Navigate to="/users" replace />} />
               <Route path="/audit-log" element={<AuditLogView />} />
               <Route path="/settings" element={<SettingsView />} />
+              <Route path="/billing" element={<BillingView />} />
               <Route path="/profile" element={<ProfileView />} />
               {/* Catch-all fallback */}
               <Route path="*" element={<Navigate to="/" replace />} />

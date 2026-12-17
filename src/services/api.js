@@ -67,6 +67,15 @@ export const getCsrfToken = () =>
     .find((c) => c.startsWith('csrf_token=') || c.startsWith('_csrf='))
     ?.split('=')[1];
 
+// Read-only support view: platform staff open a workspace in a tab of its own. The session token
+// lives in that tab's sessionStorage only, and goes with every request from it.
+export const SUPPORT_SESSION_KEY = 'support_session'
+export const getSupportSessionToken = () => sessionStorage.getItem(SUPPORT_SESSION_KEY)
+export const leaveSupportSession = () => {
+  sessionStorage.removeItem(SUPPORT_SESSION_KEY)
+  window.location.assign('/platform-admin')
+}
+
 let onSessionEndedCallback = null;
 export const setOnSessionEnded = (fn) => {
   onSessionEndedCallback = fn;
@@ -93,6 +102,11 @@ async function send(path, { method = 'GET', body, query } = {}) {
     headers['Authorization'] = `Bearer ${token}`;
   }
 
+  const supportToken = getSupportSessionToken();
+  if (supportToken) {
+    headers['X-Support-Session'] = supportToken;
+  }
+
   if (
     WRITE.has(method) &&
     ![
@@ -101,6 +115,7 @@ async function send(path, { method = 'GET', body, query } = {}) {
       '/auth/accept-invite',
       '/auth/forgot-password',
       '/auth/reset-password',
+      '/auth/mfa/verify',
     ].includes(path)
   ) {
     const csrf = getCsrfToken();
@@ -154,12 +169,22 @@ export async function api(path, options = {}) {
     '/auth/forgot-password',
     '/auth/reset-password',
     '/auth/verify-reset-token',
+    '/auth/mfa/verify',
   ].includes(path);
 
   // Automatically capture CSRF token if returned in header
   const csrfHeader = res.headers.get('X-CSRF-Token') || res.headers.get('x-csrf-token');
   if (csrfHeader) {
     setCsrfToken(csrfHeader);
+  }
+
+  // The support session ended or expired: back to the console, still signed in as staff.
+  if (res.status === 401 && getSupportSessionToken()) {
+    const peek = await res.clone().json().catch(() => null);
+    if (peek?.error?.code === 'SUPPORT_SESSION_ENDED') {
+      leaveSupportSession();
+      throw new ApiError(401, peek, res.headers.get('X-Request-Id'));
+    }
   }
 
   if (res.status === 401 && !isAuthCall && (await refreshSession())) {
@@ -183,11 +208,37 @@ export async function api(path, options = {}) {
     setCsrfToken(data.csrfToken || data.csrf_token);
   }
 
+  // The workspace started requiring two-factor sign-in: send the person to turn it on.
+  if (res.status === 403 && data?.error?.code === 'WORKSPACE_MFA_REQUIRED' && window.location.pathname !== '/profile') {
+    window.location.assign('/profile?tab=security');
+  }
+
   if (!res.ok) {
     throw new ApiError(res.status, data, requestId);
   }
 
   return data;
+}
+
+/**
+ * Downloads a file from the API (e.g. a CSV export) and saves it in the browser.
+ * Returns the response headers, so callers can read things like X-Export-Rows.
+ */
+export async function apiDownload(path, { query, filename } = {}) {
+  let res = await send(path, { query });
+  if (res.status === 401 && (await refreshSession())) res = await send(path, { query });
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new ApiError(res.status, data, res.headers.get('X-Request-Id'));
+  }
+  const blob = await res.blob();
+  const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? filename ?? 'download';
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  return res.headers;
 }
 
 /**

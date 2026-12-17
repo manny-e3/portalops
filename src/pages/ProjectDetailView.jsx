@@ -1,46 +1,6 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { useParams, Link, useNavigate, useLocation } from 'react-router-dom'
-import {
-  FolderGit2,
-  GitBranch,
-  Globe,
-  Rocket,
-  Server,
-  Clock,
-  KeyRound,
-  Settings,
-  Plus,
-  Play,
-  RotateCcw,
-  Check,
-  Copy,
-  Download,
-  FileText,
-  ArrowLeft,
-  Loader2,
-  Square,
-  AlertCircle,
-  ExternalLink,
-  ShieldCheck,
-  Terminal,
-  Trash2,
-  Edit3,
-  Save,
-  AlertTriangle,
-  Activity,
-  ShieldAlert,
-  Wrench,
-  HeartPulse,
-  Layers,
-  Cpu,
-  Database,
-  ChevronDown,
-  ChevronUp,
-  Search,
-  Filter,
-  Sparkles,
-  X
-} from 'lucide-react'
+import { ArrowLeft } from 'lucide-react'
 import { api } from '../services/api'
 import { watchDeploy } from '../services/socket'
 import { useAuth } from '../context/AuthContext'
@@ -52,17 +12,18 @@ import { EditProjectModal } from '../components/EditProjectModal'
 import { DeleteProjectModal } from '../components/DeleteProjectModal'
 import { EditTargetModal } from '../components/EditTargetModal'
 import { RollbackModal } from '../components/RollbackModal'
-import { PipelineStepper } from '../components/PipelineStepper'
-import { DeploymentDiagnostics } from '../components/DeploymentDiagnostics'
-import { ApprovalModal } from '../components/ApprovalModal'
 import { CommitDiffModal } from '../components/CommitDiffModal'
-import { MaintenanceModeModal } from '../components/MaintenanceModeModal'
 import { GuardrailsPreflightModal } from '../components/GuardrailsPreflightModal'
-import { HostResourceTelemetry } from '../components/HostResourceTelemetry'
-import { DatabaseMigrationsCard } from '../components/DatabaseMigrationsCard'
 import { ProjectHeroCard } from '../components/ProjectHeroCard'
 import { checkFreezeStatus } from '../utils/freezeWindows'
 import { evaluateGuardrails, getGuardrailPolicies } from '../utils/policyGuardrails'
+import { ServersTab } from './project-detail/ServersTab'
+import { DeploymentsTab, deployDuration } from './project-detail/DeploymentsTab'
+import { ProjectSettingsTab } from './project-detail/ProjectSettingsTab'
+import { LiveDeployConsole } from './project-detail/LiveDeployConsole'
+import { Alert, Button, Tabs } from '../components/app/ui'
+
+const triggerLabel = (d) => d?.triggeredBy?.name || (d?.trigger === 'WEBHOOK' ? 'Git push' : d?.trigger === 'ROLLBACK' ? 'Rollback' : d?.trigger ? 'API' : null)
 
 export function ProjectDetailView() {
   const { projectId } = useParams()
@@ -75,15 +36,12 @@ export function ProjectDetailView() {
   const canCancel = can(role, 'deploy:cancel')
   const canRollback = can(role, 'deploy:rollback')
 
-  const [activeTab, setActiveTab] = useState('Servers')
-  const [autoDeploy, setAutoDeploy] = useState(true)
+  // Straight to Settings after creating a project with a deploy key, to add the public key.
+  const [activeTab, setActiveTab] = useState(() => (location.state?.deployKeyAdded ? 'Settings' : 'Servers'))
   const [project, setProject] = useState(null)
   const [servers, setServers] = useState([])
   const [projectDeployments, setProjectDeployments] = useState([])
-  const [pendingApprovalDeploy, setPendingApprovalDeploy] = useState(null)
   const [activeStepperStage, setActiveStepperStage] = useState(null)
-  const [healthProbeResults, setHealthProbeResults] = useState({})
-  const [maintenanceStatus, setMaintenanceStatus] = useState({})
 
   // Map of targetId -> activeDeploymentId (the most recent successful deploy for that target)
   const activeDeploymentsByTarget = useMemo(() => {
@@ -113,15 +71,6 @@ export function ProjectDetailView() {
     return 'react'
   }, [project, projectId, location.state, servers])
 
-  const isDatabaseSupported = currentFramework === 'laravel' || currentFramework === 'node'
-  const isArtisanSupported = currentFramework === 'laravel'
-
-  // Automatically fall back from Database tab if current framework does not support databases
-  useEffect(() => {
-    if (activeTab === 'Database' && !isDatabaseSupported) {
-      setActiveTab('Servers')
-    }
-  }, [activeTab, isDatabaseSupported])
 
   const [copiedLog, setCopiedLog] = useState(false)
   const [deploying, setDeploying] = useState(false)
@@ -222,7 +171,6 @@ export function ProjectDetailView() {
   const [isEditOpen, setIsEditOpen] = useState(false)
   const [isDeleteOpen, setIsDeleteOpen] = useState(false)
   const [diffModalTarget, setDiffModalTarget] = useState(null)
-  const [maintenanceModalTarget, setMaintenanceModalTarget] = useState(null)
   const [preflightTarget, setPreflightTarget] = useState(null)
   const [preflightEvaluation, setPreflightEvaluation] = useState(null)
 
@@ -243,7 +191,6 @@ export function ProjectDetailView() {
   const [isSavingSettings, setIsSavingSettings] = useState(false)
   const [settingsSuccess, setSettingsSuccess] = useState(null)
   const [settingsError, setSettingsError] = useState(null)
-  const [webhookCopied, setWebhookCopied] = useState(false)
   const [isRegeneratingSecret, setIsRegeneratingSecret] = useState(false)
   const [webhookSecret, setWebhookSecret] = useState(null)
   const terminalBottomRef = useRef(null)
@@ -262,22 +209,15 @@ export function ProjectDetailView() {
         const localUrl = localStorage.getItem(`project_url_${projectId}`) || ''
         const effectiveUrl = data.url || localUrl || ''
         setProject({ ...data, url: effectiveUrl })
-        setAutoDeploy(data.autoDeploy ?? true)
         setSettingName(data.name || '')
         setSettingRepoUrl(data.repoUrl || data.repo || '')
         setSettingBranch(data.defaultBranch || data.branch || 'main')
         setSettingUrl(effectiveUrl)
-        setSettingAutoDeploy(data.autoDeploy ?? true)
+        setSettingAutoDeploy(data.autoDeploy ?? false)
 
         if (Array.isArray(data.targets) && data.targets.length > 0) {
           setServers(
             data.targets.filter(Boolean).map((t) => {
-              let meta = {}
-              try {
-                const metaStr = localStorage.getItem(`target_meta_${t.id}`)
-                if (metaStr) meta = JSON.parse(metaStr)
-              } catch (_) { }
-
               return {
                 id: t.id,
                 name: t.name || t.server?.name || 'Target',
@@ -289,15 +229,10 @@ export function ProjectDetailView() {
                 preDeploy: t.preDeploy,
                 postDeploy: t.postDeploy,
                 serverId: t.serverId,
-                healthCheckUrl: meta.healthCheckUrl !== undefined ? meta.healthCheckUrl : (t.healthCheckUrl || t.healthUrl || null),
-                autoRollbackOnFailure: meta.autoRollbackOnFailure !== undefined ? meta.autoRollbackOnFailure : (t.autoRollbackOnFailure ?? true),
-                requiresApproval: meta.requiresApproval !== undefined ? meta.requiresApproval : (t.requiresApproval ?? false),
-                commitSha: t.currentDeployment?.commitSha?.slice(0, 7) || 'HEAD',
-                commitMsg: t.currentDeployment?.commitMessage || t.currentDeployment?.commitMsg || '—',
-                status: t.currentDeployment?.status || 'READY',
-                lastDeployed: t.currentDeployment?.finishedAt
-                  ? new Date(t.currentDeployment.finishedAt).toLocaleDateString()
-                  : 'Never deployed',
+                healthCheckUrl: t.healthCheckUrl || null,
+                // The API returns each target's most recent deploy as lastDeploy.
+                status: t.lastDeploy?.status || null,
+                lastDeployedAt: t.lastDeploy?.finishedAt || t.lastDeploy?.queuedAt || null,
               }
             })
           )
@@ -318,9 +253,9 @@ export function ProjectDetailView() {
               number: latest.number,
               status: latest.status,
               targetName: latest.target?.name || 'Target',
-              commitSha: latest.commitSha?.slice(0, 7) || 'HEAD',
-              trigger: latest.triggeredBy?.name || latest.trigger || 'Operator',
-              duration: latest.durationMs ? `${Math.round(latest.durationMs / 1000)}s` : (latest.status === 'RUNNING' ? 'Running...' : 'Completed')
+              commitSha: latest.commitSha?.slice(0, 7) || null,
+              trigger: triggerLabel(latest),
+              duration: deployDuration(latest)
             })
             setStreamStatus(latest.status)
             setExitCode(latest.exitCode ?? (latest.status === 'SUCCESS' ? 0 : latest.status === 'FAILED' ? 1 : null))
@@ -373,13 +308,12 @@ export function ProjectDetailView() {
   }, [activeDeployment?.id])
 
   const handleRemoveTarget = async (targetId) => {
-    if (!window.confirm('Are you sure you want to remove this target server from this project?')) return
+    if (!window.confirm('Remove this target from the project? Its environment variables and deploy history go with it. Files on the server are not touched.')) return
     try {
       await api(`/projects/${projectId}/targets/${targetId}`, { method: 'DELETE' })
       setServers((prev) => prev.filter((s) => s.id !== targetId))
     } catch (err) {
-      console.error('Failed to remove target:', err)
-      alert(err.message || 'Failed to remove target server')
+      showToast({ type: 'error', title: 'Target not removed', message: err.message || 'The target could not be removed.' })
     }
   }
 
@@ -413,34 +347,23 @@ export function ProjectDetailView() {
           setActiveDeployment((prev) => ({
             ...prev,
             status: 'FAILED',
-            duration: finished.durationMs ? `${Math.round(finished.durationMs / 1000)}s` : 'Failed'
+            duration: deployDuration(finished)
           }))
           refreshProject()
           return
         }
 
-        // Deployment build/hook commands succeeded.
-        // Health check probe disabled during deployment per user instruction.
-        setLogs((prev) => [
-          ...prev,
-          {
-            seq: (prev.length > 0 ? (prev[prev.length - 1].seq || prev.length) + 1 : 1),
-            time: new Date().toLocaleTimeString(),
-            line: `[PIPELINE COMPLETE] Deployment #${finished.number || finished.id.slice(0, 8)} successfully promoted.`,
-            stream: 'SYSTEM'
-          }
-        ])
         setStreamStatus('SUCCESS')
         setExitCode(0)
         setActiveDeployment((prev) => ({
           ...prev,
           status: 'SUCCESS',
-          duration: finished.durationMs ? `${Math.round(finished.durationMs / 1000)}s` : 'Completed'
+          duration: deployDuration(finished)
         }))
         showToast({
           type: 'success',
-          title: 'Deployment Successful',
-          message: `Release #${finished.number || finished.id.slice(0, 8)} deployed successfully!`
+          title: 'Deploy finished',
+          message: `Deploy #${finished.number || finished.id.slice(0, 8)} succeeded.`
         })
         refreshProject()
       }
@@ -451,8 +374,6 @@ export function ProjectDetailView() {
     }
   }, [activeDeployment?.id, streamStatus])
 
-  // Format dynamic title
-  const formattedTitle = project?.name || (projectId ? projectId.slice(0, 16) : 'Project')
 
   // Copy logs
   const copyLogStream = () => {
@@ -503,6 +424,7 @@ export function ProjectDetailView() {
     if (!overrideData?.emergencyBypass) {
       try {
         const policies = await getGuardrailPolicies()
+        const enforced = (policies || []).filter((pol) => pol.id === 'safe_harbor_window')
         const evalResult = evaluateGuardrails({
           project,
           target: targetObj,
@@ -510,7 +432,7 @@ export function ProjectDetailView() {
           commitSha,
           author: role,
           role,
-          policies
+          policies: enforced
         })
 
         if (evalResult.hasBlockingViolation) {
@@ -523,8 +445,8 @@ export function ProjectDetailView() {
       }
     }
 
-    // If already approved through approval gate, bypass diff modal and execute immediately
-    if (approved) {
+    // Coming back from the pre-flight check with a bypass reason: deploy straight away.
+    if (approved || overrideData?.emergencyBypass) {
       executeDeploy(targetId, true, overrideData?.emergencyBypass ? overrideData.bypassReason : null)
       return
     }
@@ -540,19 +462,6 @@ export function ProjectDetailView() {
   // Step 2: Real API deployment trigger — executed after diff review or approval sign-off
   const executeDeploy = async (targetId = null, approved = false, emergencyBypass = null) => {
     if (!canDeploy) return
-
-    // Check if target requires approval gate sign-off
-    const targetObj = targetId ? servers.find((s) => s.id === targetId) : servers[0]
-    const needsApproval = targetObj?.requiresApproval
-    if (needsApproval && !approved) {
-      setPendingApprovalDeploy({
-        targetId,
-        targetName: targetObj?.name || 'All servers',
-        branch: targetObj?.branch || settingBranch || 'main',
-        commitSha: targetObj?.commitSha || 'HEAD'
-      })
-      return
-    }
 
     setDeploying(true)
     setDeployError(null)
@@ -575,9 +484,9 @@ export function ProjectDetailView() {
           number: started.number,
           status: started.status || 'RUNNING',
           targetName,
-          commitSha: started.commitSha?.slice(0, 7) || 'HEAD',
-          trigger: started.triggeredBy?.name || started.user?.name || role || 'Operator',
-          duration: 'Running...'
+          commitSha: started.commitSha?.slice(0, 7) || null,
+          trigger: triggerLabel(started) || 'you',
+          duration: null
         })
         setStreamStatus('RUNNING')
         setExitCode(null)
@@ -585,14 +494,14 @@ export function ProjectDetailView() {
           {
             seq: 0,
             time: new Date().toLocaleTimeString(),
-            line: `Deployment #${started.number || started.id.slice(0, 8)} initiated for ${targetName}...`,
+            line: `Deploy #${started.number || started.id.slice(0, 8)} queued for ${targetName}…`,
             stream: 'SYSTEM'
           }
         ])
         showToast({
           type: 'info',
-          title: 'Pipeline Dispatched',
-          message: `Deployment #${started.number || started.id.slice(0, 8)} is running on ${targetName}.`
+          title: 'Deploy started',
+          message: `Deploy #${started.number || started.id.slice(0, 8)} is queued for ${targetName}.`
         })
         refreshProject()
       }
@@ -605,14 +514,14 @@ export function ProjectDetailView() {
         {
           seq: 0,
           time: new Date().toLocaleTimeString(),
-          line: `Deployment error: ${err.message || 'Failed to start deployment on target'}`,
+          line: `The deploy did not start: ${err.message || 'unknown error'}`,
           stream: 'STDERR'
         }
       ])
       showToast({
         type: 'error',
-        title: 'Deployment Failed to Dispatch',
-        message: err.message || 'Server error while starting release.'
+        title: 'Deploy not started',
+        message: err.message || 'The server refused the deploy.'
       })
     } finally {
       setDeploying(false)
@@ -642,100 +551,18 @@ export function ProjectDetailView() {
       const subpath = varWwwMatch[2] ? `/${varWwwMatch[2].replace(/^\/+|\/+$/g, '')}` : ''
       return `https://${domain}${subpath}`
     }
-
-    if (target?.host && !['remote', '—', 'localhost', '127.0.0.1'].includes(target.host)) {
-      if (!/^\d+\.\d+\.\d+\.\d+$/.test(target.host)) {
-        return `https://${target.host}`
-      }
-      return `http://${target.host}`
-    }
-    // Fallback to local project host path
-    return `http://localhost/${project?.name ? encodeURIComponent(project.name) : 'app'}`
+    return null
   }
 
-  // Health Check Probe / Site Reachability Verification
-  const handleVerifyHealthProbe = async (target) => {
-    const probeUrl = resolveTargetProbeUrl(target)
-    const isCustomEndpoint = Boolean(target.healthCheckUrl?.trim())
-
-    showToast({
-      type: 'info',
-      title: isCustomEndpoint ? 'Testing Health Endpoint' : 'Checking Project URL',
-      message: `Pinging ${probeUrl}...`
-    })
-
-    const start = performance.now()
-    try {
-      const probeRes = await fetch(`/probe-url?url=${encodeURIComponent(probeUrl)}`, { cache: 'no-store' })
-        .then((r) => r.json())
-        .catch(async () => {
-          const d = await fetch(probeUrl, { cache: 'no-store' })
-          return { ok: d.status >= 200 && d.status < 400, status: d.status, statusText: d.statusText }
-        })
-        .catch((err) => ({ ok: false, status: 500, statusText: err.message }))
-
-      const latency = Math.round(performance.now() - start)
-
-      if (probeRes.ok) {
-        setHealthProbeResults((prev) => ({
-          ...prev,
-          [target.id]: { ok: true, latency, status: `${probeRes.status || 200} OK`, testedAt: 'Just now', url: probeUrl }
-        }))
-        showToast({
-          type: 'success',
-          title: isCustomEndpoint ? 'Health Check Verified' : 'Project URL Reachable',
-          message: `${target.name} (${probeUrl}): HTTP ${probeRes.status || 200} OK (${latency}ms)`
-        })
-      } else {
-        const errorMsg = `HTTP ${probeRes.status || 500} ${probeRes.statusText || 'Internal Server Error'}`
-        setHealthProbeResults((prev) => ({
-          ...prev,
-          [target.id]: { ok: false, latency, status: errorMsg, testedAt: 'Just now', url: probeUrl }
-        }))
-        showToast({
-          type: 'error',
-          title: 'Reachability Probe Failed',
-          message: `${target.name} (${probeUrl}) returned ${errorMsg}!`
-        })
-      }
-    } catch (err) {
-      setHealthProbeResults((prev) => ({
-        ...prev,
-        [target.id]: { ok: false, latency: null, status: 'ERR 500', testedAt: 'Just now', url: probeUrl }
-      }))
-      showToast({
-        type: 'error',
-        title: 'Reachability Probe Failed',
-        message: `Failed to connect to ${probeUrl}: ${err.message}`
-      })
-    }
-  }
-
-  // Maintenance Mode Orchestration Modal Trigger
-  const handleToggleMaintenanceMode = (target) => {
-    setMaintenanceModalTarget(target)
-  }
-
-  const handleSaveMaintenanceStatus = (targetId, statusData) => {
-    setMaintenanceStatus((prev) => ({
-      ...prev,
-      [targetId]: statusData
-    }))
-  }
-
-  // Real Cancel deployment
+  // The worker stops the deploy and the live stream reports the final status.
   const handleCancelDeploy = async () => {
     if (!canCancel || !activeDeployment?.id) return
     try {
       await api(`/deployments/${activeDeployment.id}/cancel`, { method: 'POST' })
+      showToast({ type: 'info', title: 'Cancelling', message: 'The deploy will stop at its next step.' })
     } catch (err) {
-      console.error('Failed to cancel deployment:', err)
+      showToast({ type: 'error', title: 'Not cancelled', message: err.message || 'The deploy could not be cancelled.' })
     }
-    setStreamStatus('FAILED')
-    setLogs((prev) => [
-      ...prev,
-      { seq: prev.length + 1, time: new Date().toLocaleTimeString(), text: 'Deployment cancelled by operator', stream: 'STDERR' }
-    ])
   }
 
   // Handle successful rollback initiation
@@ -747,9 +574,9 @@ export function ProjectDetailView() {
         number: started.number,
         status: started.status || 'RUNNING',
         targetName,
-        commitSha: started.commitSha?.slice(0, 7) || started.requestedSha?.slice(0, 7) || 'HEAD',
+        commitSha: started.commitSha?.slice(0, 7) || started.requestedSha?.slice(0, 7) || null,
         trigger: 'Rollback',
-        duration: 'Running...'
+        duration: null
       })
       setStreamStatus('RUNNING')
       setExitCode(null)
@@ -785,19 +612,19 @@ export function ProjectDetailView() {
         localStorage.setItem(`project_framework_${projectId}`, settingFramework)
       }
 
-      // Backend project schema strictly expects name, repoUrl, defaultBranch, autoDeploy
+      // Fields the API stores. Auto-deploy is sent as the switch shows it.
       const payload = {
         name: settingName.trim(),
         repoUrl: settingRepoUrl.trim(),
         defaultBranch: settingBranch.trim() || 'main',
-        autoDeploy: false
+        autoDeploy: Boolean(settingAutoDeploy)
       }
-      const updated = await api(`/projects/${projectId}`, {
+      await api(`/projects/${projectId}`, {
         method: 'PATCH',
         body: payload
       })
       setProject((prev) => ({ ...prev, ...payload, framework: settingFramework, url: settingUrl.trim() || null }))
-      setSettingsSuccess('Project settings updated successfully.')
+      setSettingsSuccess('Project settings saved.')
       refreshProject()
     } catch (err) {
       console.error('Failed to update project settings:', err)
@@ -809,6 +636,7 @@ export function ProjectDetailView() {
 
   // Regenerate webhook secret
   const handleRegenerateWebhookSecret = async () => {
+    if (!window.confirm('Make a new webhook secret? The current one stops working straight away, so pushes will not deploy until you update your Git provider.')) return
     setIsRegeneratingSecret(true)
     try {
       const res = await api(`/projects/${projectId}/webhook-secret`, {
@@ -817,7 +645,7 @@ export function ProjectDetailView() {
       if (res?.webhookSecret) {
         setWebhookSecret(res.webhookSecret)
       }
-      setSettingsSuccess('New webhook secret generated successfully.')
+      setSettingsSuccess('New webhook secret generated. Update it in your Git provider.')
     } catch (err) {
       console.error('Failed to regenerate webhook secret:', err)
       setSettingsError(err.message || 'Failed to regenerate webhook secret.')
@@ -827,41 +655,20 @@ export function ProjectDetailView() {
   }
 
   // Dynamic server status counts
-  const onlineCount = servers.filter((s) => s.status === 'READY' || s.status === 'DEPLOYED' || s.status === 'ONLINE').length
-  const runningCount = servers.filter((s) => s.status === 'DEPLOYING...' || s.status === 'RUNNING').length
-  const failedCount = servers.filter((s) => s.status === 'FAILED' || s.status === 'ERROR').length
+  const onlineCount = servers.filter((s) => s.status === 'SUCCESS').length
+  const runningCount = servers.filter((s) => s.status === 'RUNNING' || s.status === 'QUEUED').length
+  const failedCount = servers.filter((s) => s.status === 'FAILED').length
 
-  // Environment variables count
-  const envCount = project?.envVarsCount ?? (project?.envVars ? Object.keys(project.envVars).length : (Array.isArray(project?.environmentVariables) ? project.environmentVariables.length : 0))
+  const successes = projectDeployments.filter((d) => d.status === 'SUCCESS' && d.commitSha)
+  const priorSuccess = successes.find((d, i) => i > 0 && d.commitSha !== successes[0]?.commitSha) || null
+
 
   return (
     <div className="space-y-6">
-      {/* 1. Breadcrumb & Status Ribbon */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2 text-[13px]">
-          <Link
-            to="/projects"
-            className="flex items-center gap-1.5 text-[#565f6b] hover:text-[#005459] font-medium transition-colors"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Projects</span>
-          </Link>
-          <span className="text-[#CDD4D0]">/</span>
-          <span className="font-mono text-[#005459] font-semibold bg-[#E2F0FD] px-2 py-0.5 rounded-[4px] border border-[#BEDAF2]">
-            {project?.name || (projectId ? projectId.slice(0, 16) : 'Project')}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[4px] bg-[#EAF5EE] border border-[#B8E0C5] text-[#2E8B57] font-mono text-[11px] font-semibold uppercase tracking-wider">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#2E8B57]" />
-            <span>{project?.status || 'ACTIVE'}</span>
-          </span>
-          <span className="text-[12px] font-mono text-[#565f6b]">
-            ID: {projectId ? projectId.slice(0, 12) : '—'}
-          </span>
-        </div>
-      </div>
+      <Link to="/projects" className="inline-flex items-center gap-1.5 text-[13px] text-app-muted hover:text-app-fg">
+        <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+        Projects
+      </Link>
 
       {/* 2. Modern Production Hero Card */}
       <ProjectHeroCard
@@ -871,10 +678,7 @@ export function ProjectDetailView() {
         activeDeployment={activeDeployment}
         deploying={deploying}
         onDeploy={handleDeploy}
-        onOpenRollback={() => {
-          const prior = projectDeployments.find((d) => d.status === 'SUCCESS' && d.id !== activeDeployment?.id)
-          setRollbackDeployment(prior || { id: activeDeployment?.id, project: formattedTitle })
-        }}
+        onOpenRollback={priorSuccess ? () => setRollbackDeployment(priorSuccess) : undefined}
         onOpenEdit={() => setIsEditOpen(true)}
         onJumpToConsole={() => {
           setIsConsoleDismissed(false)
@@ -888,554 +692,57 @@ export function ProjectDetailView() {
         currentFramework={currentFramework}
       />
 
-      {/* Deploy Error Notification Banner */}
       {deployError && (
-        <div className="p-3 bg-[#FAEBE9] border border-[#F1B5AC] rounded-[6px] flex items-center justify-between text-[#C2412D] text-[13px]">
-          <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{deployError}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setDeployError(null)}
-            className="text-[12px] font-medium underline hover:text-[#8D2B1B] cursor-pointer"
-          >
-            Dismiss
-          </button>
-        </div>
+        <Alert tone="err" title="The deploy did not start" action={<Button size="sm" tone="ghost" onClick={() => setDeployError(null)}>Dismiss</Button>}>
+          {deployError}
+        </Alert>
       )}
 
-      {/* 3. Tab Bar Navigation */}
-      <div className="flex items-center gap-4 sm:gap-6 border-b border-[#CDD4D0] text-[13px] font-medium select-none overflow-x-auto whitespace-nowrap scrollbar-none">
-        <button
-          type="button"
-          onClick={() => setActiveTab('Servers')}
-          className={`pb-3 flex items-center gap-2 cursor-pointer transition-colors border-b-2 shrink-0 ${activeTab === 'Servers'
-              ? 'border-[#005459] text-[#005459] font-semibold'
-              : 'border-transparent text-[#565f6b] hover:text-[#101d26]'
-            }`}
-        >
-          <Server className="w-4 h-4" />
-          <span>Environments</span>
-          <span className="px-1.5 py-0.2 rounded-full bg-[#E2F0FD] text-[#005459] text-[11px] font-mono font-bold">
-            {servers.length}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('Deployments')}
-          className={`pb-3 flex items-center gap-2 cursor-pointer transition-colors border-b-2 shrink-0 ${activeTab === 'Deployments'
-              ? 'border-[#005459] text-[#005459] font-semibold'
-              : 'border-transparent text-[#565f6b] hover:text-[#101d26]'
-            }`}
-        >
-          <Clock className="w-4 h-4" />
-          <span>Deployments</span>
-          <span className="px-1.5 py-0.2 rounded-full bg-[#F4F6F5] border border-[#CDD4D0] text-[#565f6b] text-[11px] font-mono">
-            {projectDeployments.length}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('Environment')}
-          className={`pb-3 flex items-center gap-2 cursor-pointer transition-colors border-b-2 shrink-0 ${activeTab === 'Environment'
-              ? 'border-[#005459] text-[#005459] font-semibold'
-              : 'border-transparent text-[#565f6b] hover:text-[#101d26]'
-            }`}
-        >
-          <KeyRound className="w-4 h-4" />
-          <span>Env Variables</span>
-          <span className="px-1.5 py-0.2 rounded-full bg-[#F4F6F5] border border-[#CDD4D0] text-[#565f6b] text-[11px] font-mono">
-            {envCount}
-          </span>
-        </button>
-
-        {isDatabaseSupported && (
-          <button
-            type="button"
-            onClick={() => setActiveTab('Database')}
-            className={`pb-3 flex items-center gap-2 cursor-pointer transition-colors border-b-2 shrink-0 ${activeTab === 'Database'
-                ? 'border-[#005459] text-[#005459] font-semibold'
-                : 'border-transparent text-[#565f6b] hover:text-[#101d26]'
-              }`}
-          >
-            <Database className="w-4 h-4" />
-            <span>Database &amp; Migrations</span>
-          </button>
-        )}
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('Settings')}
-          className={`pb-3 flex items-center gap-2 cursor-pointer transition-colors border-b-2 shrink-0 ${activeTab === 'Settings'
-              ? 'border-[#005459] text-[#005459] font-semibold'
-              : 'border-transparent text-[#565f6b] hover:text-[#101d26]'
-            }`}
-        >
-          <Settings className="w-4 h-4" />
-          <span>Settings</span>
-        </button>
-      </div>
+      <Tabs
+        value={activeTab}
+        onChange={setActiveTab}
+        items={[
+          { id: 'Servers', label: 'Targets', count: servers.length },
+          { id: 'Deployments', label: 'Deploys', count: projectDeployments.length },
+          { id: 'Environment', label: 'Environment' },
+          { id: 'Settings', label: 'Settings' },
+        ]}
+      />
 
       {/* 4. Tab Contents */}
-      {activeTab === 'Telemetry' && (
-        <div className="space-y-4">
-          {servers.length === 0 ? (
-            <div className="p-8 text-center bg-white border border-[#CDD4D0] rounded-[8px] space-y-2">
-              <Cpu className="w-6 h-6 mx-auto text-[#8F9CA7]" />
-              <div className="text-[13px] font-medium text-[#101d26]">No target environments configured</div>
-              <p className="text-[11px] text-[#565f6b]">Add an environment to monitor live host CPU, memory, and container metrics.</p>
-            </div>
-          ) : (
-            servers.map((srv) => (
-              <HostResourceTelemetry
-                key={srv.id}
-                isOpen={true}
-                server={srv}
-                isDrawer={false}
-              />
-            ))
-          )}
-        </div>
-      )}
-
-      {activeTab === 'Database' && (
-        <DatabaseMigrationsCard
-          projectId={project?.id || projectId}
-          projectName={project?.name || 'Project'}
-        />
-      )}
-
       {activeTab === 'Servers' && (
-        <div className="bg-[#FFFFFF] border border-[#CDD4D0] rounded-[8px] overflow-hidden shadow-xs">
-          {/* Table Card Header */}
-          <div className="px-5 py-3.5 border-b border-[#E2E7E4] flex flex-wrap items-center justify-between gap-3">
-            <div className="text-[14px] font-semibold text-[#101d26] tracking-tight">
-              Target Environments <span className="font-normal text-[12px] text-[#565f6b]">({servers.length} configured{servers.length > 0 ? `, ${onlineCount} ready` : ''})</span>
-            </div>
-
-            <div className="flex items-center gap-4">
-              <div className="flex items-center gap-3 text-[11px] font-mono text-[#565f6b]">
-                <span className="flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-[#2E8B57]" /> {onlineCount} Ready
-                </span>
-                {runningCount > 0 && (
-                  <>
-                    <span>•</span>
-                    <span className="flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-[#B87E0C]" /> {runningCount} Running
-                    </span>
-                  </>
-                )}
-                {failedCount > 0 && (
-                  <>
-                    <span>•</span>
-                    <span className="flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-[#C2412D]" /> {failedCount} Failed
-                    </span>
-                  </>
-                )}
-              </div>
-
-              {canManage && (
-                <button
-                  type="button"
-                  onClick={() => setIsAddTargetOpen(true)}
-                  className="h-[30px] px-3 rounded-[6px] bg-[#005459] hover:bg-[#0B5459] active:bg-[#083F43] text-white text-[12px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
-                >
-                  <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                  <span>Add Environment</span>
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Table Rows */}
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse select-none">
-              <thead>
-                <tr className="h-[34px] bg-[#F4F6F5] border-b border-[#CDD4D0] text-[#565f6b] font-semibold text-[11px] font-sans tracking-[0.04em] uppercase">
-                  <th className="px-4">SERVER &amp; HOST</th>
-                  <th className="px-3">TARGET DIRECTORY</th>
-                  <th className="px-3">ACTIVE COMMIT</th>
-                  <th className="px-3">STATUS</th>
-                  <th className="px-3">LAST DEPLOYED</th>
-                  <th className="px-4 text-right">ACTIONS</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E2E7E4] text-[13px]">
-                {loading ? (
-                  <tr>
-                    <td colSpan={6} className="py-12 text-center text-[#565f6b]">
-                      <div className="flex items-center justify-center gap-2">
-                        <Loader2 className="w-4 h-4 animate-spin text-[#005459]" />
-                        <span>Loading target servers...</span>
-                      </div>
-                    </td>
-                  </tr>
-                ) : servers.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="py-12 text-center">
-                      <div className="max-w-sm mx-auto flex flex-col items-center gap-2 text-[#565f6b]">
-                        <Server className="w-8 h-8 text-[#8F9CA7] stroke-[1.5]" />
-                        <div className="font-semibold text-[#101d26] text-[13px]">No target servers configured</div>
-                        <p className="text-[11px] leading-relaxed text-[#565f6b]">
-                          Link your configured server (e.g. cPanel host) to target deployments for this project.
-                        </p>
-                        {canManage && (
-                          <div className="flex items-center gap-2.5 mt-2">
-                            <button
-                              type="button"
-                              onClick={() => setIsAddTargetOpen(true)}
-                              className="h-[32px] px-3.5 rounded-[6px] bg-[#005459] text-white text-[12px] font-medium hover:bg-[#0B5459] transition-colors cursor-pointer shadow-xs flex items-center gap-1.5"
-                            >
-                              <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                              <span>Add Target Server</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => navigate('/servers')}
-                              className="h-[32px] px-3 rounded-[6px] border border-[#CDD4D0] bg-[#FFFFFF] hover:bg-[#F4F6F5] text-[12px] text-[#565f6b] transition-colors cursor-pointer"
-                            >
-                              Manage Servers
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ) : (
-                  servers.map((s) => (
-                    <tr key={s.id} className="hover:bg-[#F9FAF9] transition-colors">
-                      {/* Host info */}
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-3">
-                          <div className="w-7 h-7 rounded-[4px] bg-[#F4F6F5] border border-[#CDD4D0] flex items-center justify-center text-[#565f6b] shrink-0">
-                            <Server className="w-3.5 h-3.5" />
-                          </div>
-                          <div>
-                            <div className="font-semibold text-[#101d26] text-[13px]">{s.name}</div>
-                            <div className="font-mono text-[11px] text-[#565f6b]">
-                              {s.ip} ({s.host})
-                            </div>
-                            <div className="flex items-center gap-1.5 mt-1">
-                              {/* Health / Reachability Probe Pill */}
-                              <button
-                                type="button"
-                                onClick={() => handleVerifyHealthProbe(s)}
-                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] bg-[#E2F0FD] hover:bg-[#D0E7FC] text-[#005459] font-mono text-[10px] font-semibold border border-[#BEDDF7] cursor-pointer transition-colors"
-                                title={`URL Probe: ${resolveTargetProbeUrl(s)} ${s.healthCheckUrl ? '(Custom Endpoint)' : '(Project Base URL)'} — Click to verify reachability`}
-                              >
-                                <Activity className="w-2.5 h-2.5" />
-                                <span>{healthProbeResults[s.id]?.status || (s.healthCheckUrl ? 'Probe: Ready' : 'Site: Ready')}</span>
-                                {healthProbeResults[s.id]?.latency && (
-                                  <span className="opacity-75 font-normal">({healthProbeResults[s.id].latency}ms)</span>
-                                )}
-                              </button>
-                              {s.requiresApproval && (
-                                <span
-                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] bg-[#FAF3E7] text-[#B87E0C] border border-[#F1D6A4] font-mono text-[10px] font-semibold"
-                                  title="Production release requires authorized sign-off"
-                                >
-                                  <ShieldAlert className="w-2.5 h-2.5" />
-                                  <span>Approval Gate</span>
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      </td>
-
-                      {/* Target directory */}
-                      <td className="px-3 py-3">
-                        <span className="px-2 py-0.5 rounded-[4px] bg-[#F4F6F5] border border-[#CDD4D0] font-mono text-[11px] text-[#101d26]">
-                          {s.targetDir}
-                        </span>
-                      </td>
-
-                      {/* Active commit */}
-                      <td className="px-3 py-3">
-                        <div className="flex items-center gap-2 font-mono text-[12px]">
-                          <span className="px-1.5 py-0.2 rounded bg-[#E2F0FD] border border-[#BEDAF2] text-[#005459] font-bold text-[11px]">
-                            {s.commitSha}
-                          </span>
-                          <span className="font-sans text-[12px] text-[#565f6b] truncate max-w-[220px]">
-                            {s.commitMsg}
-                          </span>
-                        </div>
-                      </td>
-
-                      {/* Status */}
-                      <td className="px-3 py-3">
-                        {s.status === 'DEPLOYED' || s.status === 'READY' || s.status === 'SUCCESS' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-[#EAF5EE] border border-[#B8E0C5] text-[#2E8B57] font-mono text-[11px] font-semibold uppercase">
-                            <span className="w-1.5 h-1.5 rounded-full bg-[#2E8B57]" />
-                            {s.status}
-                          </span>
-                        ) : s.status === 'DEPLOYING...' || s.status === 'RUNNING' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-[#FAF3E7] border border-[#F1D6A4] text-[#B87E0C] font-mono text-[11px] font-semibold uppercase animate-pulse">
-                            <span className="w-1.5 h-1.5 rounded-full bg-[#B87E0C]" />
-                            DEPLOYING..
-                          </span>
-                        ) : s.status === 'FAILED' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-[#FAEBE9] border border-[#F1B5AC] text-[#C2412D] font-mono text-[11px] font-semibold uppercase">
-                            <span className="w-1.5 h-1.5 rounded-full bg-[#C2412D]" />
-                            FAILED
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-[#F4F6F5] border border-[#CDD4D0] text-[#565f6b] font-mono text-[11px] font-semibold uppercase">
-                            {s.status}
-                          </span>
-                        )}
-                      </td>
-
-                      {/* Last deployed */}
-                      <td className="px-3 py-3 font-mono text-[12px] text-[#565f6b]">
-                        {s.lastDeployed}
-                      </td>
-
-                      {/* Action button */}
-                      <td className="px-4 py-3 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {(() => {
-                            // Find all successful deployments for this target that have a commit SHA
-                            const targetDeploys = projectDeployments.filter(
-                              (d) =>
-                                (d.targetId === s.id || d.target?.id === s.id) &&
-                                String(d.status).toUpperCase() === 'SUCCESS' &&
-                                d.commitSha
-                            )
-                            // The most recent successful deployment is the currently running release
-                            const currentDeploy = targetDeploys[0]
-                            // The prior release to roll back to must be a different commit SHA
-                            const priorDeploy = targetDeploys.find(
-                              (d, idx) => idx > 0 && d.commitSha !== currentDeploy?.commitSha
-                            ) || targetDeploys[1]
-
-                            return (
-                              <>
-                                {canRollback && priorDeploy && (
-                                  <button
-                                    type="button"
-                                    disabled={deploying}
-                                    onClick={() => setRollbackDeployment(priorDeploy)}
-                                    className="h-[28px] px-2 rounded-[6px] bg-[#FFFFFF] hover:bg-[#FAF3E7] border border-[#CDD4D0] hover:border-[#F1D6A4] text-[11px] font-medium text-[#B87E0C] inline-flex items-center gap-1 transition-colors cursor-pointer shadow-2xs disabled:opacity-50"
-                                    title={`Rollback ${s.name} to prior release (${priorDeploy.commitSha?.slice(0, 7)})`}
-                                  >
-                                    <RotateCcw className="w-3 h-3" />
-                                    <span>Rollback</span>
-                                  </button>
-                                )}
-                                {canDeploy && (
-                                  s.status === 'FAILED' ? (
-                                    <button
-                                      type="button"
-                                      disabled={deploying}
-                                      onClick={() => handleDeploy(s.id)}
-                                      className="h-[28px] px-2.5 rounded-[6px] bg-[#FAEBE9] hover:bg-[#F8DFDC] border border-[#F1B5AC] text-[12px] font-medium text-[#C2412D] inline-flex items-center gap-1 transition-colors cursor-pointer shadow-2xs disabled:opacity-50"
-                                    >
-                                      <RotateCcw className="w-3 h-3" />
-                                      <span>Retry</span>
-                                    </button>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      disabled={deploying}
-                                      onClick={() => handleDeploy(s.id)}
-                                      className="h-[28px] px-2.5 rounded-[6px] bg-[#FFFFFF] hover:bg-[#F4F6F5] border border-[#CDD4D0] text-[12px] font-medium text-[#101d26] inline-flex items-center gap-1 transition-colors cursor-pointer shadow-2xs disabled:opacity-50"
-                                    >
-                                      <Play className="w-3 h-3 fill-current text-[#565f6b]" />
-                                      <span>Deploy</span>
-                                    </button>
-                                  )
-                                )}
-                              </>
-                            )
-                          })()}
-                          {/* Maintenance Mode Toggle Button */}
-                          <button
-                            type="button"
-                            onClick={() => handleToggleMaintenanceMode(s)}
-                            className={`h-[28px] px-2 rounded-[6px] border text-[11px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer shadow-2xs ${maintenanceStatus[s.id]
-                                ? 'bg-[#FAEBE9] border-[#F1B5AC] text-[#C2412D] font-bold'
-                                : 'bg-[#FFFFFF] border-[#CDD4D0] hover:bg-[#F4F6F5] text-[#565f6b]'
-                              }`}
-                            title={
-                              maintenanceStatus[s.id]
-                                ? `Maintenance active (HTTP 503). ${typeof maintenanceStatus[s.id] === 'object' && maintenanceStatus[s.id]?.reason ? 'Reason: ' + maintenanceStatus[s.id].reason : ''} Click to configure or restore live.`
-                                : 'Configure maintenance mode & traffic draining (HTTP 503)'
-                            }
-                          >
-                            <Wrench className="w-3 h-3" />
-                            <span>{maintenanceStatus[s.id] ? '503 Maint' : 'Live'}</span>
-                          </button>
-                          {typeof maintenanceStatus[s.id] === 'object' && maintenanceStatus[s.id]?.bypassToken && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                navigator.clipboard.writeText(`X-Maintenance-Bypass: ${maintenanceStatus[s.id].bypassToken}`)
-                                showToast({
-                                  type: 'info',
-                                  title: 'QA Bypass Copied',
-                                  message: 'Header "X-Maintenance-Bypass" copied to clipboard.'
-                                })
-                              }}
-                              className="h-[28px] px-1.5 rounded-[6px] border border-[#CDD4D0] bg-[#FFFFFF] hover:bg-[#F4F6F5] text-[#005459] text-[10px] font-mono flex items-center gap-1 transition-colors cursor-pointer"
-                              title="Copy QA bypass header: X-Maintenance-Bypass"
-                            >
-                              <Copy className="w-3 h-3" />
-                              <span>Bypass</span>
-                            </button>
-                          )}
-                          {canManage && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => setEditingTarget(s)}
-                                className="h-[28px] w-[28px] rounded-[6px] border border-[#CDD4D0] hover:bg-[#F4F6F5] text-[#8F9CA7] hover:text-[#005459] flex items-center justify-center transition-colors cursor-pointer"
-                                title="Edit target configuration"
-                              >
-                                <Edit3 className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveTarget(s.id)}
-                                className="h-[28px] w-[28px] rounded-[6px] border border-[#CDD4D0] hover:bg-[#FAEBE9] hover:border-[#F1B5AC] text-[#8F9CA7] hover:text-[#C2412D] flex items-center justify-center transition-colors cursor-pointer"
-                                title="Remove target from project"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <ServersTab
+          canDeploy={canDeploy}
+          canManage={canManage}
+          canRollback={canRollback}
+          deploying={deploying}
+          failedCount={failedCount}
+          handleDeploy={handleDeploy}
+          handleRemoveTarget={handleRemoveTarget}
+          loading={loading}
+          navigate={navigate}
+          onlineCount={onlineCount}
+          projectDeployments={projectDeployments}
+          siteUrlFor={resolveTargetProbeUrl}
+          runningCount={runningCount}
+          servers={servers}
+          setEditingTarget={setEditingTarget}
+          setIsAddTargetOpen={setIsAddTargetOpen}
+          setRollbackDeployment={setRollbackDeployment}
+        />
       )}
 
       {/* Deployments Tab */}
       {activeTab === 'Deployments' && (
-        <div className="bg-[#FFFFFF] border border-[#CDD4D0] rounded-[8px] overflow-hidden shadow-xs">
-          <div className="px-5 py-3.5 border-b border-[#E2E7E4] flex items-center justify-between">
-            <h3 className="text-[14px] font-semibold text-[#101d26]">
-              Deployment History ({projectDeployments.length})
-            </h3>
-          </div>
-          {projectDeployments.length === 0 ? (
-            <div className="p-12 text-center">
-              <Clock className="w-8 h-8 text-[#8F9CA7] mx-auto mb-2 stroke-[1.5]" />
-              <div className="text-[13px] font-semibold text-[#101d26]">No deployments recorded yet</div>
-              <p className="text-[11px] text-[#565f6b] mt-1 max-w-sm mx-auto">
-                Trigger a deployment using the button above to run your release pipeline.
-              </p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse select-none">
-                <thead>
-                  <tr className="h-[34px] bg-[#F4F6F5] border-b border-[#CDD4D0] text-[#565f6b] font-semibold text-[11px] font-sans tracking-[0.04em] uppercase">
-                    <th className="px-4">RELEASE / COMMIT</th>
-                    <th className="px-3">TARGET</th>
-                    <th className="px-3">TRIGGERED BY</th>
-                    <th className="px-3">STATUS</th>
-                    <th className="px-3">DATE</th>
-                    <th className="px-4 text-right">ACTION</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E2E7E4] text-[13px]">
-                  {projectDeployments.map((d) => (
-                    <tr key={d.id} className="hover:bg-[#F9FAF9] transition-colors">
-                      <td className="px-4 py-3">
-                        <div className="font-mono text-[12px] font-semibold text-[#101d26]">
-                          {d.commitSha ? d.commitSha.slice(0, 7) : 'HEAD'}
-                        </div>
-                        <div className="text-[11px] text-[#565f6b] truncate max-w-[200px]">
-                          {d.commitMessage || 'Deployment run'}
-                        </div>
-                      </td>
-                      <td className="px-3 py-3 text-[12px] text-[#101d26]">
-                        {d.target?.name || d.server || 'Target'}
-                      </td>
-                      <td className="px-3 py-3 text-[12px] text-[#565f6b]">
-                        {d.triggeredBy?.name || d.trigger || 'Operator'}
-                      </td>
-                      <td className="px-3 py-3">
-                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] font-mono text-[11px] font-semibold uppercase ${d.status === 'SUCCESS' ? 'bg-[#EAF5EE] text-[#2E8B57]' :
-                            d.status === 'FAILED' ? 'bg-[#FAEBE9] text-[#C2412D]' : 'bg-[#FAF3E7] text-[#B87E0C]'
-                          }`}>
-                          {d.status || 'QUEUED'}
-                        </span>
-                      </td>
-                      <td className="px-3 py-3 font-mono text-[12px] text-[#565f6b]">
-                        {d.createdAt ? new Date(d.createdAt).toLocaleString() : '—'}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setActiveDeployment({
-                                id: d.id,
-                                number: d.number,
-                                status: d.status,
-                                targetName: d.target?.name || 'Target',
-                                commitSha: d.commitSha?.slice(0, 7) || 'HEAD',
-                                trigger: d.triggeredBy?.name || d.trigger || 'Operator',
-                                duration: d.durationMs ? `${Math.round(d.durationMs / 1000)}s` : 'Completed'
-                              })
-                              setStreamStatus(d.status)
-                              setExitCode(d.exitCode ?? (d.status === 'SUCCESS' ? 0 : d.status === 'FAILED' ? 1 : null))
-                              const consoleEl = document.getElementById('deployment-console-view')
-                              if (consoleEl) consoleEl.scrollIntoView({ behavior: 'smooth' })
-                            }}
-                            className="h-[26px] px-2.5 rounded-[4px] border border-[#CDD4D0] hover:border-[#005459] hover:bg-[#F4F6F5] text-[11px] text-[#005459] font-medium transition-colors cursor-pointer"
-                          >
-                            View Logs
-                          </button>
-                          {canRollback && String(d.status).toUpperCase() === 'SUCCESS' && d.commitSha && (
-                            (() => {
-                              const targetId = d.targetId || d.target?.id
-                              const isCurrentActive = activeDeploymentsByTarget[targetId] === d.id
-                              if (isCurrentActive) {
-                                return (
-                                  <span
-                                    className="h-[26px] px-2 rounded-[4px] bg-[#EAF5EE] border border-[#B3E3D1] text-[#2E8B57] text-[11px] font-mono font-semibold inline-flex items-center gap-1 shadow-2xs"
-                                    title="Currently active deployment on this target"
-                                  >
-                                    <Check className="w-3 h-3 text-[#2E8B57]" />
-                                    <span>Active</span>
-                                  </span>
-                                )
-                              }
-                              return (
-                                <button
-                                  type="button"
-                                  onClick={() => setRollbackDeployment(d)}
-                                  className="h-[26px] px-2 rounded-[4px] border border-[#CDD4D0] hover:border-[#F1D6A4] hover:bg-[#FAF3E7] text-[11px] text-[#B87E0C] font-medium transition-colors cursor-pointer inline-flex items-center gap-1 shadow-2xs"
-                                  title={`Rollback target to this release (${d.commitSha?.slice(0, 7)})`}
-                                >
-                                  <RotateCcw className="w-3 h-3" />
-                                  <span>Rollback</span>
-                                </button>
-                              )
-                            })()
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
+        <DeploymentsTab
+          activeDeploymentsByTarget={activeDeploymentsByTarget}
+          canRollback={canRollback}
+          projectDeployments={projectDeployments}
+          setActiveDeployment={setActiveDeployment}
+          setExitCode={setExitCode}
+          setRollbackDeployment={setRollbackDeployment}
+          setStreamStatus={setStreamStatus}
+        />
       )}
 
       {/* Environment Tab */}
@@ -1451,523 +758,62 @@ export function ProjectDetailView() {
 
       {/* Settings Tab */}
       {activeTab === 'Settings' && (
-        <div className="space-y-5">
-          {/* General Project Settings Card */}
-          <div className="bg-[#FFFFFF] border border-[#CDD4D0] rounded-[8px] overflow-hidden shadow-xs">
-            <div className="px-6 py-4 border-b border-[#E2E7E4] flex items-center justify-between">
-              <div>
-                <h3 className="text-[15px] font-semibold text-[#101d26]">General Settings</h3>
-                <p className="text-[11px] text-[#565f6b] mt-0.5">
-                  Update project metadata, repository source, and automated deployment parameters.
-                </p>
-              </div>
-            </div>
-
-            <form onSubmit={handleSaveSettings} className="p-6 space-y-4">
-              {settingsSuccess && (
-                <div className="p-3 bg-[#EAF5EE] border border-[#B8E0C5] rounded-[6px] flex items-center justify-between text-[#2E8B57] text-[12px]">
-                  <div className="flex items-center gap-2">
-                    <Check className="w-4 h-4 shrink-0" />
-                    <span>{settingsSuccess}</span>
-                  </div>
-                  <button type="button" onClick={() => setSettingsSuccess(null)} className="text-[11px] underline cursor-pointer">
-                    Dismiss
-                  </button>
-                </div>
-              )}
-
-              {settingsError && (
-                <div className="p-3 bg-[#FAEBE9] border border-[#F1B5AC] rounded-[6px] flex items-center justify-between text-[#C2412D] text-[12px]">
-                  <div className="flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4 shrink-0" />
-                    <span>{settingsError}</span>
-                  </div>
-                  <button type="button" onClick={() => setSettingsError(null)} className="text-[11px] underline cursor-pointer">
-                    Dismiss
-                  </button>
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Project Name */}
-                <div>
-                  <label className="block text-[11px] font-mono uppercase tracking-wider font-semibold text-[#565f6b] mb-1">
-                    PROJECT NAME <span className="text-[#C2412D]">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={settingName}
-                    onChange={(e) => setSettingName(e.target.value)}
-                    placeholder="e.g. checkout-service"
-                    className="w-full h-[36px] px-3 bg-[#FFFFFF] border border-[#CDD4D0] rounded-[6px] text-[13px] text-[#101d26] outline-none focus:border-[#005459] focus:ring-2 focus:ring-[#005459]/15"
-                    required
-                  />
-                </div>
-
-                {/* Internal Identifier */}
-                <div>
-                  <label className="block text-[11px] font-mono uppercase tracking-wider font-semibold text-[#565f6b] mb-1">
-                    PROJECT IDENTIFIER
-                  </label>
-                  <div className="h-[36px] px-3 bg-[#F4F6F5] border border-[#CDD4D0] rounded-[6px] text-[12px] font-mono text-[#565f6b] flex items-center">
-                    {projectId}
-                  </div>
-                </div>
-              </div>
-
-              {/* Repo URL */}
-              <div>
-                <label className="block text-[11px] font-mono uppercase tracking-wider font-semibold text-[#565f6b] mb-1">
-                  GIT REPOSITORY URL <span className="text-[#C2412D]">*</span>
-                </label>
-                <div className="relative flex items-center">
-                  <FolderGit2 className="w-3.5 h-3.5 text-[#565f6b] absolute left-3 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={settingRepoUrl}
-                    onChange={(e) => setSettingRepoUrl(e.target.value)}
-                    placeholder="https://github.com/org/repo.git or git@github.com:..."
-                    className="w-full h-[36px] pl-8 pr-3 bg-[#FFFFFF] border border-[#CDD4D0] rounded-[6px] text-[12px] font-mono text-[#101d26] outline-none focus:border-[#005459] focus:ring-2 focus:ring-[#005459]/15"
-                    required
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Default Branch */}
-                <div>
-                  <label className="block text-[11px] font-mono uppercase tracking-wider font-semibold text-[#565f6b] mb-1">
-                    DEFAULT DEPLOYMENT BRANCH
-                  </label>
-                  <div className="relative flex items-center">
-                    <GitBranch className="w-3.5 h-3.5 text-[#565f6b] absolute left-3 pointer-events-none" />
-                    <input
-                      type="text"
-                      value={settingBranch}
-                      onChange={(e) => setSettingBranch(e.target.value)}
-                      placeholder="main"
-                      className="w-full h-[36px] pl-8 pr-3 bg-[#FFFFFF] border border-[#CDD4D0] rounded-[6px] text-[12px] font-mono text-[#101d26] outline-none focus:border-[#005459] focus:ring-2 focus:ring-[#005459]/15"
-                    />
-                  </div>
-                </div>
-
-                {/* Project Framework */}
-                <div>
-                  <label className="block text-[11px] font-mono uppercase tracking-wider font-semibold text-[#565f6b] mb-1">
-                    PROJECT TYPE / FRAMEWORK
-                  </label>
-                  <select
-                    value={settingFramework}
-                    onChange={(e) => setSettingFramework(e.target.value)}
-                    className="w-full h-[36px] px-3 bg-[#FFFFFF] border border-[#CDD4D0] rounded-[6px] text-[13px] text-[#101d26] outline-none focus:border-[#005459] focus:ring-2 focus:ring-[#005459]/15 cursor-pointer"
-                  >
-                    <option value="react">React.js / Vite SPA (Single Page App)</option>
-                    <option value="laravel">Laravel / PHP (Fullstack &amp; Migrations)</option>
-                    <option value="node">Node.js / Express (Backend Service)</option>
-                    <option value="custom">Custom / Static (Universal)</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* Project Public URL / Domain */}
-              <div>
-                <label className="block text-[11px] font-mono uppercase tracking-wider font-semibold text-[#565f6b] mb-1">
-                  PROJECT PUBLIC URL / DOMAIN (OPTIONAL)
-                </label>
-                <div className="relative flex items-center">
-                  <Globe className="w-3.5 h-3.5 text-[#565f6b] absolute left-3 pointer-events-none" />
-                  <input
-                    type="url"
-                    value={settingUrl}
-                    onChange={(e) => setSettingUrl(e.target.value)}
-                    placeholder="e.g. https://myproject.com or http://localhost/kensite"
-                    className="w-full h-[36px] pl-8 pr-3 bg-[#FFFFFF] border border-[#CDD4D0] rounded-[6px] text-[12px] font-mono text-[#101d26] outline-none focus:border-[#005459] focus:ring-2 focus:ring-[#005459]/15"
-                  />
-                </div>
-                <p className="text-[11px] text-[#565f6b] mt-1">
-                  Default address tested by post-deploy reachability probes and linked in the project header.
-                </p>
-              </div>
-
-              {canManage && (
-                <div className="pt-2 flex justify-end">
-                  <button
-                    type="submit"
-                    disabled={isSavingSettings}
-                    className="h-[36px] px-4 rounded-[6px] bg-[#005459] hover:bg-[#0B5459] active:bg-[#083F43] text-white text-[13px] font-medium flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer disabled:opacity-50"
-                  >
-                    {isSavingSettings ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                    <span>{isSavingSettings ? 'Saving...' : 'Save Settings'}</span>
-                  </button>
-                </div>
-              )}
-            </form>
-          </div>
-
-          {/* Danger Zone: Delete Project Card */}
-          {canManage && (
-            <div className="bg-[#FFFFFF] border border-[#F1B5AC] rounded-[8px] overflow-hidden shadow-xs">
-              <div className="px-6 py-4 bg-[#FAEBE9] border-b border-[#F1B5AC] flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4 text-[#C2412D]" />
-                  <h3 className="text-[14px] font-bold text-[#C2412D] tracking-tight">Danger Zone</h3>
-                </div>
-              </div>
-
-              <div className="p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div>
-                  <h4 className="text-[14px] font-semibold text-[#101d26]">Delete this project</h4>
-                  <p className="text-[12px] text-[#565f6b] mt-0.5 max-w-xl">
-                    Once deleted, all configured target servers, encrypted environment variables, and historical deployment logs will be permanently erased. This action cannot be reversed.
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setIsDeleteOpen(true)}
-                  className="h-[36px] px-4 rounded-[6px] bg-[#FAEBE9] hover:bg-[#F8DFDC] border border-[#F1B5AC] text-[#C2412D] text-[12px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs shrink-0"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Delete Project</span>
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
+        <ProjectSettingsTab
+          canManage={canManage}
+          handleSaveSettings={handleSaveSettings}
+          isSavingSettings={isSavingSettings}
+          projectId={projectId}
+          setIsDeleteOpen={setIsDeleteOpen}
+          setSettingBranch={setSettingBranch}
+          setSettingFramework={setSettingFramework}
+          setSettingName={setSettingName}
+          setSettingRepoUrl={setSettingRepoUrl}
+          setSettingUrl={setSettingUrl}
+          settingAutoDeploy={settingAutoDeploy}
+          webhookSecret={webhookSecret}
+          isRegeneratingSecret={isRegeneratingSecret}
+          onRegenerateSecret={handleRegenerateWebhookSecret}
+          deployKeyJustAdded={Boolean(location.state?.deployKeyAdded)}
+          setSettingAutoDeploy={setSettingAutoDeploy}
+          setSettingsError={setSettingsError}
+          setSettingsSuccess={setSettingsSuccess}
+          settingBranch={settingBranch}
+          settingFramework={settingFramework}
+          settingName={settingName}
+          settingRepoUrl={settingRepoUrl}
+          settingUrl={settingUrl}
+          settingsError={settingsError}
+          settingsSuccess={settingsSuccess}
+        />
       )}
 
       {/* 5. Live Terminal Container */}
       {!isConsoleDismissed && (
-        <div id="deployment-console-view" className="bg-[#FFFFFF] border border-[#CDD4D0] rounded-[8px] overflow-hidden shadow-xs transition-all">
-          {/* Collapsed Bar State */}
-          {isConsoleCollapsed ? (
-            <div className="px-5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-[12px] bg-[#FAFBFB]">
-              <div className="flex items-center gap-3">
-                <span className="flex items-center gap-1.5 font-semibold text-[#101d26]">
-                  <span className={`w-2 h-2 rounded-full ${streamStatus === 'RUNNING' ? 'bg-[#B87E0C] animate-pulse' :
-                      streamStatus === 'FAILED' ? 'bg-[#C2412D]' :
-                        streamStatus === 'SUCCESS' ? 'bg-[#2E8B57]' : 'bg-[#8F9CA7]'
-                    }`} />
-                  Deployment Console
-                </span>
-                <span className="text-[#8F9CA7]">•</span>
-                <span className="text-[#565f6b]">Run: <strong className="font-mono text-[#005459] bg-[#E2F0FD] px-1 rounded font-semibold">{activeDeployment?.number ? `#${activeDeployment.number}` : (activeDeployment?.id ? `#${activeDeployment.id.slice(0, 8)}` : '—')}</strong></span>
-                <span className="text-[#8F9CA7]">•</span>
-                <span className="text-[#565f6b]">Target: <strong className="text-[#101d26] font-medium">{activeDeployment?.targetName || (servers.length > 0 ? servers[0].name : 'All targets')}</strong></span>
-                <span className="text-[#8F9CA7]">•</span>
-                <span className="text-[#565f6b]">Commit: <strong className="font-mono text-[#005459] bg-[#E2F0FD] px-1 rounded">{activeDeployment?.commitSha || 'HEAD'}</strong></span>
-                <span className="text-[#8F9CA7]">•</span>
-                <span className={`px-2 py-0.2 rounded font-mono text-[10px] font-semibold uppercase ${
-                  streamStatus === 'SUCCESS' ? 'bg-[#EAF5EE] text-[#2E8B57]' :
-                  streamStatus === 'FAILED' ? 'bg-[#FAEBE9] text-[#C2412D]' : 'bg-[#FAF3E7] text-[#B87E0C]'
-                }`}>
-                  {streamStatus}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={downloadRawLogs}
-                  disabled={logs.length === 0}
-                  className="h-[26px] px-2 rounded-[4px] bg-[#FFFFFF] hover:bg-[#F4F6F5] border border-[#CDD4D0] text-[11px] text-[#101d26] flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
-                  title="Download raw deployment log"
-                >
-                  <FileText className="w-3 h-3 text-[#565f6b]" />
-                  <span>Raw log</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsConsoleCollapsed(false)}
-                  className="h-[26px] px-2.5 rounded-[4px] bg-[#005459] hover:bg-[#0B5459] text-white text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer shadow-2xs"
-                >
-                  <ChevronUp className="w-3 h-3" />
-                  <span>Expand Console</span>
-                </button>
-                {streamStatus !== 'RUNNING' && (
-                  <button
-                    type="button"
-                    onClick={() => setIsConsoleDismissed(true)}
-                    className="h-[26px] w-[26px] rounded-[4px] text-[#8F9CA7] hover:text-[#101d26] hover:bg-[#F4F6F5] flex items-center justify-center transition-colors cursor-pointer"
-                    title="Dismiss console"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-            </div>
-          ) : (
-            <>
-              {/* Full Terminal Header Bar */}
-              <div className="px-5 py-3 border-b border-[#E2E7E4] flex flex-wrap items-center justify-between gap-3 text-[12px]">
-                <div className="flex items-center gap-3">
-                  <span className="flex items-center gap-1.5 font-semibold text-[#101d26]">
-                    <span className={`w-2 h-2 rounded-full ${streamStatus === 'RUNNING' ? 'bg-[#B87E0C] animate-pulse' :
-                        streamStatus === 'FAILED' ? 'bg-[#C2412D]' :
-                          streamStatus === 'SUCCESS' ? 'bg-[#2E8B57]' : 'bg-[#8F9CA7]'
-                      }`} />
-                    Deployment Console
-                  </span>
-                  <span className="text-[#8F9CA7]">•</span>
-                  <span className="text-[#565f6b]">Run: <strong className="font-mono text-[#005459] bg-[#E2F0FD] px-1 rounded font-semibold">{activeDeployment?.number ? `#${activeDeployment.number}` : (activeDeployment?.id ? `#${activeDeployment.id.slice(0, 8)}` : '—')}</strong></span>
-                  <span className="text-[#8F9CA7]">•</span>
-                  <span className="text-[#565f6b]">Target: <strong className="text-[#101d26] font-medium">{activeDeployment?.targetName || (servers.length > 0 ? servers[0].name : 'All targets')}</strong></span>
-                  <span className="text-[#8F9CA7]">•</span>
-                  <span className="text-[#565f6b]">Commit: <strong className="font-mono text-[#005459] bg-[#E2F0FD] px-1 rounded">{activeDeployment?.commitSha || 'HEAD'}</strong></span>
-                  <span className="text-[#8F9CA7]">•</span>
-                  <span className="text-[#565f6b]">Trigger: <strong className="text-[#101d26] font-medium">{activeDeployment?.trigger || 'Operator'}</strong></span>
-                  <span className="text-[#8F9CA7]">•</span>
-                  <span className="text-[#565f6b] font-mono">⏱ {activeDeployment?.duration || (streamStatus === 'RUNNING' ? 'Running...' : 'Idle')}</span>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  {streamStatus === 'RUNNING' ? (
-                    <>
-                      <span className="px-2 py-0.5 rounded-[4px] bg-[#FAF3E7] border border-[#F1D6A4] text-[#B87E0C] font-mono text-[11px] font-semibold uppercase animate-pulse flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#B87E0C]" />
-                        RUNNING
-                      </span>
-                      {canCancel && (
-                        <button
-                          type="button"
-                          onClick={handleCancelDeploy}
-                          className="h-[26px] px-2 rounded-[4px] bg-[#FAEBE9] hover:bg-[#F8DFDC] border border-[#F1B5AC] text-[11px] text-[#C2412D] font-medium flex items-center gap-1 transition-colors cursor-pointer"
-                        >
-                          <Square className="w-3 h-3 fill-current" />
-                          <span>Cancel</span>
-                        </button>
-                      )}
-                    </>
-                  ) : streamStatus === 'FAILED' ? (
-                    <span className="px-2 py-0.5 rounded-[4px] bg-[#FAEBE9] border border-[#F1B5AC] text-[#C2412D] font-mono text-[11px] font-semibold uppercase">
-                      ● FAILED (EXIT {exitCode})
-                    </span>
-                  ) : streamStatus === 'SUCCESS' ? (
-                    <span className="px-2 py-0.5 rounded-[4px] bg-[#EAF5EE] border border-[#B8E0C5] text-[#2E8B57] font-mono text-[11px] font-semibold uppercase">
-                      ● SUCCESS
-                    </span>
-                  ) : (
-                    <span className="px-2 py-0.5 rounded-[4px] bg-[#F4F6F5] border border-[#CDD4D0] text-[#565f6b] font-mono text-[11px] font-semibold uppercase">
-                      ● IDLE
-                    </span>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={downloadRawLogs}
-                    disabled={logs.length === 0}
-                    className="h-[26px] px-2 rounded-[4px] bg-[#FFFFFF] hover:bg-[#F4F6F5] border border-[#CDD4D0] text-[11px] text-[#101d26] flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
-                    title="Download raw deployment log"
-                  >
-                    <FileText className="w-3 h-3 text-[#565f6b]" />
-                    <span>Raw log</span>
-                  </button>
-
-                  {/* Collapse console button */}
-                  <button
-                    type="button"
-                    onClick={() => setIsConsoleCollapsed(true)}
-                    className="h-[26px] px-2 rounded-[4px] bg-[#FFFFFF] hover:bg-[#F4F6F5] border border-[#CDD4D0] text-[11px] text-[#565f6b] hover:text-[#101d26] flex items-center gap-1 transition-colors cursor-pointer"
-                    title="Minimize deployment console"
-                  >
-                    <ChevronDown className="w-3 h-3" />
-                    <span>Minimize</span>
-                  </button>
-
-                  {streamStatus !== 'RUNNING' && (
-                    <button
-                      type="button"
-                      onClick={() => setIsConsoleDismissed(true)}
-                      className="h-[26px] w-[26px] rounded-[4px] text-[#8F9CA7] hover:text-[#101d26] hover:bg-[#F4F6F5] flex items-center justify-center transition-colors cursor-pointer"
-                      title="Dismiss console"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Visual Pipeline Stage Stepper */}
-              <div className="p-3 bg-[#131A22] border-t border-[#24313E]">
-                <PipelineStepper
-                  status={streamStatus}
-                  logs={logs}
-                  framework={currentFramework}
-                  activeStage={activeStepperStage}
-                  onStageClick={(stgId) => setActiveStepperStage(stgId === activeStepperStage ? null : stgId)}
-                />
-              </div>
-
-              {/* Intelligent Root Cause Diagnostics Banner */}
-              {streamStatus === 'FAILED' && (
-                <div className="p-4 bg-[#11161B] border-t border-[#24313E]">
-                  <DeploymentDiagnostics logs={logs} exitCode={exitCode} />
-                </div>
-              )}
-
-              {/* Embedded Dark Terminal Window */}
-              <div className="p-4 bg-[#11161B] border-t border-[#24313E] font-mono text-[12px] text-[#D1D7DC]">
-                {/* Terminal Window Header Bar with View Controls */}
-                <div className="flex flex-wrap items-center justify-between pb-3 border-b border-[#24313E] select-none text-[11px] gap-2">
-                  <div className="flex items-center gap-3">
-                    <div className="flex items-center gap-1.5">
-                      <span className="w-2.5 h-2.5 rounded-full bg-[#E06C75]" />
-                      <span className="w-2.5 h-2.5 rounded-full bg-[#E5C07B]" />
-                      <span className="w-2.5 h-2.5 rounded-full bg-[#98C379]" />
-                    </div>
-                    <span className="text-[#8F9CA7] font-semibold">&lt;&gt; deploy-stream.log</span>
-                    <span className="px-1.5 py-0.2 rounded bg-[#17202A] text-[#8F9CA7] text-[10px]">
-                      {cleanedLogs.length} line{cleanedLogs.length !== 1 ? 's' : ''}
-                    </span>
-                  </div>
-
-                  {/* Filter View Selector Pills */}
-                  <div className="flex items-center gap-2">
-                    <div className="flex items-center p-0.5 bg-[#17202A] border border-[#24313E] rounded-[5px]">
-                      <button
-                        type="button"
-                        onClick={() => setLogFilterMode('clean')}
-                        className={`px-2 py-0.5 rounded-[4px] text-[10px] font-medium transition-colors cursor-pointer flex items-center gap-1 ${
-                          logFilterMode === 'clean'
-                            ? 'bg-[#005459] text-white font-semibold shadow-2xs'
-                            : 'text-[#8F9CA7] hover:text-[#D1D7DC]'
-                        }`}
-                        title="Filters out SSH MOTD banners and empty lines"
-                      >
-                        <Sparkles className="w-2.5 h-2.5 text-[#85D3DA]" />
-                        <span>Clean View</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setLogFilterMode('all')}
-                        className={`px-2 py-0.5 rounded-[4px] text-[10px] font-medium transition-colors cursor-pointer ${
-                          logFilterMode === 'all'
-                            ? 'bg-[#005459] text-white font-semibold shadow-2xs'
-                            : 'text-[#8F9CA7] hover:text-[#D1D7DC]'
-                        }`}
-                        title="Show full unedited raw SSH stream"
-                      >
-                        <span>All Raw ({logs.length})</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setLogFilterMode('errors')}
-                        className={`px-2 py-0.5 rounded-[4px] text-[10px] font-medium transition-colors cursor-pointer flex items-center gap-1 ${
-                          logFilterMode === 'errors'
-                            ? 'bg-[#8E2A2A] text-white font-semibold shadow-2xs'
-                            : 'text-[#8F9CA7] hover:text-[#D1D7DC]'
-                        }`}
-                        title="Show only error lines"
-                      >
-                        <span>Errors {trueErrorCount > 0 ? `(${trueErrorCount})` : ''}</span>
-                      </button>
-                    </div>
-
-                    {/* Search log text input */}
-                    <div className="relative flex items-center">
-                      <Search className="w-3 h-3 text-[#565f6b] absolute left-2 pointer-events-none" />
-                      <input
-                        type="text"
-                        value={logSearch}
-                        onChange={(e) => setLogSearch(e.target.value)}
-                        placeholder="Filter..."
-                        className="h-[24px] pl-6 pr-2 w-[110px] focus:w-[150px] bg-[#17202A] border border-[#24313E] focus:border-[#005459] rounded-[4px] text-[11px] text-[#D1D7DC] outline-none transition-all placeholder:text-[#565f6b]"
-                      />
-                      {logSearch && (
-                        <button
-                          type="button"
-                          onClick={() => setLogSearch('')}
-                          className="absolute right-1 text-[#8F9CA7] hover:text-white"
-                        >
-                          <X className="w-3 h-3" />
-                        </button>
-                      )}
-                    </div>
-
-                    {/* Copy logs */}
-                    <button
-                      type="button"
-                      onClick={copyLogStream}
-                      disabled={logs.length === 0}
-                      className="h-[24px] px-2 rounded bg-[#17202A] hover:bg-[#202D3A] border border-[#24313E] text-[#8F9CA7] hover:text-white flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-40"
-                      title="Copy log text"
-                    >
-                      {copiedLog ? <Check className="w-3 h-3 text-[#2E8B57]" /> : <Copy className="w-3 h-3" />}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Terminal Log Lines */}
-                <div className="py-2.5 leading-[20px] space-y-0.5 select-text overflow-x-auto min-h-[120px] max-h-[320px] overflow-y-auto">
-                  {cleanedLogs.length === 0 ? (
-                    <div className="py-8 text-center text-[#5E6B76] font-mono text-[12px] flex flex-col items-center justify-center gap-1.5">
-                      <Terminal className="w-5 h-5 text-[#3A4754]" />
-                      <span>{logSearch ? 'No log lines matched your search filter.' : 'Ready. Realtime stdout/stderr deployment logs will stream here during release runs.'}</span>
-                    </div>
-                  ) : (
-                    cleanedLogs.map((line, idx) => {
-                      const isStderr = line.stream === 'STDERR'
-                      const isGit = line.stream === 'GIT'
-                      const isSystem = line.stream === 'SYSTEM'
-
-                      return (
-                        <div key={idx} className="flex items-start gap-2 hover:bg-[#17202A]/40 px-1 rounded transition-colors">
-                          <span className="text-[#4E5B66] select-none shrink-0 text-[11px]">[{line.time}]</span>
-                          {line.stream && (
-                            <span className={`select-none text-[10px] font-bold shrink-0 px-1 rounded ${
-                              isStderr
-                                ? 'bg-[#3A1E1E] text-[#E06C75]'
-                                : isGit
-                                ? 'bg-[#162B36] text-[#85D3DA]'
-                                : isSystem
-                                ? 'bg-[#192734] text-[#85D3DA]'
-                                : 'text-[#566573]'
-                            }`}>
-                              [{line.stream}]
-                            </span>
-                          )}
-                          <span className={`break-all whitespace-pre-wrap font-mono ${
-                            isStderr
-                              ? 'text-[#F1B5AC]'
-                              : isGit
-                              ? 'text-[#A0D2DB]'
-                              : isSystem
-                              ? 'text-[#85D3DA]'
-                              : 'text-[#D1D7DC]'
-                          }`}>
-                            {line.clean}
-                          </span>
-                        </div>
-                      )
-                    })
-                  )}
-                  <div ref={terminalBottomRef} />
-                </div>
-
-                {/* Terminal Status Footer */}
-                <div className="pt-2 border-t border-[#24313E] flex items-center justify-between text-[11px] text-[#8F9CA7] select-none">
-                  <span className={`flex items-center gap-1.5 ${streamStatus === 'RUNNING' ? 'text-[#E5C07B]' :
-                      streamStatus === 'FAILED' ? 'text-[#E06C75]' :
-                        streamStatus === 'SUCCESS' ? 'text-[#7ed99e]' : 'text-[#8F9CA7]'
-                    }`}>
-                    <span className={`w-1.5 h-1.5 rounded-full ${streamStatus === 'RUNNING' ? 'bg-[#E5C07B] animate-ping' :
-                        streamStatus === 'FAILED' ? 'bg-[#E06C75]' :
-                          streamStatus === 'SUCCESS' ? 'bg-[#7ed99e]' : 'bg-[#5E6B76]'
-                      }`} />
-                    {streamStatus === 'RUNNING'
-                      ? 'Streaming deployment logs in realtime...'
-                      : streamStatus === 'FAILED'
-                        ? `Stream ended with error (exit code ${exitCode})`
-                        : streamStatus === 'SUCCESS'
-                          ? `Stream closed normally with exit code ${exitCode}`
-                          : 'Deployment stream idle'}
-                  </span>
-                  <span className="text-[#5E6B76]">Job ID: {activeDeployment?.id || '—'}</span>
-                </div>
-              </div>
-            </>
-          )}
-        </div>
+        <LiveDeployConsole
+          activeDeployment={activeDeployment}
+          activeStepperStage={activeStepperStage}
+          canCancel={canCancel}
+          cleanedLogs={cleanedLogs}
+          copiedLog={copiedLog}
+          copyLogStream={copyLogStream}
+          currentFramework={currentFramework}
+          downloadRawLogs={downloadRawLogs}
+          exitCode={exitCode}
+          handleCancelDeploy={handleCancelDeploy}
+          isConsoleCollapsed={isConsoleCollapsed}
+          logFilterMode={logFilterMode}
+          logSearch={logSearch}
+          logs={logs}
+          servers={servers}
+          setActiveStepperStage={setActiveStepperStage}
+          setIsConsoleCollapsed={setIsConsoleCollapsed}
+          setIsConsoleDismissed={setIsConsoleDismissed}
+          setLogFilterMode={setLogFilterMode}
+          setLogSearch={setLogSearch}
+          streamStatus={streamStatus}
+          terminalBottomRef={terminalBottomRef}
+          trueErrorCount={trueErrorCount}
+        />
       )}
 
       {/* 6. Link Target Server Modal */}
@@ -2031,27 +877,6 @@ export function ProjectDetailView() {
         />
       )}
 
-      {/* 11. Production Approval Gate Modal */}
-      {pendingApprovalDeploy && (
-        <ApprovalModal
-          isOpen={Boolean(pendingApprovalDeploy)}
-          onClose={() => setPendingApprovalDeploy(null)}
-          deployment={pendingApprovalDeploy}
-          onApprove={(dep) => {
-            setPendingApprovalDeploy(null)
-            handleDeploy(dep.targetId, true)
-          }}
-          onReject={() => {
-            setPendingApprovalDeploy(null)
-            showToast({
-              type: 'warning',
-              title: 'Release Rejected',
-              message: 'Deployment was cancelled by operator.'
-            })
-          }}
-        />
-      )}
-
       {/* 12. Pre-Deployment Commit Diff & Changelog Modal */}
       {diffModalTarget && (
         <CommitDiffModal
@@ -2072,17 +897,6 @@ export function ProjectDetailView() {
         />
       )}
 
-      {/* 13. Target Maintenance Mode Orchestration Modal */}
-      {maintenanceModalTarget && (
-        <MaintenanceModeModal
-          isOpen={Boolean(maintenanceModalTarget)}
-          onClose={() => setMaintenanceModalTarget(null)}
-          target={maintenanceModalTarget}
-          projectId={project?.id || projectId}
-          currentStatus={maintenanceStatus[maintenanceModalTarget.id]}
-          onSave={handleSaveMaintenanceStatus}
-        />
-      )}
 
       {/* 14. Policy Pre-Flight Guardrails Evaluation Modal */}
       {preflightTarget && (

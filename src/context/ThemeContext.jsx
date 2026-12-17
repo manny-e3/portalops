@@ -1,8 +1,8 @@
 import { createContext, useContext, useState, useEffect } from 'react'
 
 const ThemeContext = createContext({
-  theme: 'light',
-  isDark: false,
+  theme: 'dark',
+  isDark: true,
   toggleTheme: () => {},
   setTheme: () => {}
 })
@@ -15,7 +15,7 @@ export function ThemeProvider({ children }) {
         return saved
       }
     } catch (_) {}
-    return 'light' // Default to light mode per requirement
+    return 'dark' // Dark by default, to match the site; light is a choice
   })
 
   useEffect(() => {

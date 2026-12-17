@@ -13,7 +13,7 @@ export function SlipwayLogo({ size = 'md', className = '' }) {
 
   return (
     <div
-      className={`bg-zinc-950 dark:bg-white flex items-center justify-center text-white dark:text-zinc-950 shrink-0 shadow-2xs transition-colors ${
+      className={`bg-app-accent flex items-center justify-center text-app-accent-fg shrink-0 shadow-2xs transition-colors ${
         sizeMap[size] || sizeMap.md
       } ${className}`}
     >

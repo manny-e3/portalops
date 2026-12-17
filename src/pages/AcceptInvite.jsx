@@ -1,20 +1,8 @@
 import { useState } from 'react'
 import { useNavigate, useSearchParams, Link } from 'react-router-dom'
-import {
-  AlertCircle,
-  Eye,
-  EyeOff,
-  User,
-  Mail,
-  Lock,
-  ArrowRight,
-  Loader2,
-  Shield,
-  Building2,
-  CheckCircle2
-} from 'lucide-react'
-import { SlipwayLogo } from '../components/SlipwayLogo'
+import { ArrowRight, Eye, EyeOff, Loader2, Shield } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
+import { AuthAlert, AuthShell, authHint, authInput, authLabel, authLink, authPrimaryBtn } from '../components/AuthShell'
 
 export function AcceptInvite() {
   const navigate = useNavigate()
@@ -67,133 +55,111 @@ export function AcceptInvite() {
   }
 
   return (
-    <div className="min-h-screen bg-[#EDF0EE] flex flex-col items-center justify-center p-4 selection:bg-[#005459]/15 selection:text-[#005459]">
-      <div className="w-full max-w-[460px] bg-[#FFFFFF] border border-[#CDD4D0] rounded-[8px] p-5 sm:p-8 shadow-[0_4px_24px_rgba(16,29,38,0.08)]">
-        <SlipwayLogo size="lg" />
-
-        <div className="mt-5">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#E2F0FD] border border-[#BEDDF7] text-[#005459] text-[11px] font-semibold mb-2">
-            <Shield className="w-3.5 h-3.5 text-[#005459]" />
-            <span>Team Invitation • Role: {roleParam}</span>
-          </div>
-
-          <h1 className="text-[24px] font-bold text-[#101d26] tracking-tight">
-            Join {orgParam}
-          </h1>
-          <p className="text-[13px] text-[#565f6b] mt-1 font-normal">
-            You were invited by <strong className="text-[#101d26]">{inviterParam}</strong> to collaborate on developer releases.
-          </p>
-        </div>
-
-        {/* Error Alert */}
-        {errorMessage && (
-          <div className="mt-4 p-3 rounded-[6px] bg-[#FAEBE9] border border-[#F1B5AC] text-[#BA1A1A] text-[13px] flex items-center gap-2.5">
-            <AlertCircle className="w-4 h-4 shrink-0 text-[#BA1A1A]" />
-            <span>{errorMessage}</span>
-          </div>
-        )}
-
-        {/* Form */}
-        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-          <div>
-            <label className="block text-[12px] font-medium text-[#101d26] mb-1">
-              Your Email Address
-            </label>
-            <div className="relative">
-              <Mail className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#565f6b]" />
-              <input
-                type="email"
-                disabled
-                value={emailParam}
-                className="w-full h-[36px] pl-8 pr-3 bg-[#F4F6F5] border border-[#CDD4D0] rounded-[6px] font-mono text-[13px] text-[#565f6b] cursor-not-allowed outline-none"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-[12px] font-medium text-[#101d26] mb-1">
-              Your Full Name <span className="text-[#BA1A1A]">*</span>
-            </label>
-            <div className="relative">
-              <User className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#565f6b]" />
-              <input
-                type="text"
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Jordan Lee"
-                className="w-full h-[36px] pl-8 pr-3 bg-[#FFFFFF] border border-[#CDD4D0] focus:border-[#005459] rounded-[6px] text-[13px] text-[#101d26] outline-none"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-[12px] font-medium text-[#101d26] mb-1">
-              Set Your Password <span className="text-[#BA1A1A]">*</span>
-            </label>
-            <div className="relative flex items-center">
-              <Lock className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#565f6b]" />
-              <input
-                type={showPassword ? 'text' : 'password'}
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••••••••••••••"
-                className="w-full h-[36px] pl-8 pr-10 bg-[#FFFFFF] border border-[#CDD4D0] focus:border-[#005459] rounded-[6px] text-[13px] text-[#101d26] font-mono tracking-widest outline-none"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3 text-[#565f6b] hover:text-[#101d26] cursor-pointer"
-              >
-                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-[12px] font-medium text-[#101d26] mb-1">
-              Confirm Password <span className="text-[#BA1A1A]">*</span>
-            </label>
-            <div className="relative flex items-center">
-              <Lock className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#565f6b]" />
-              <input
-                type={showPassword ? 'text' : 'password'}
-                required
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="••••••••••••••••••••"
-                className="w-full h-[36px] pl-8 pr-3 bg-[#FFFFFF] border border-[#CDD4D0] focus:border-[#005459] rounded-[6px] text-[13px] text-[#101d26] font-mono tracking-widest outline-none"
-              />
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            disabled={isSubmitting}
-            className="w-full h-[38px] mt-2 rounded-[6px] bg-[#005459] hover:bg-[#0B5459] active:bg-[#083F43] text-white font-medium text-[13px] flex items-center justify-center gap-2 transition-colors shadow-xs cursor-pointer disabled:opacity-60"
-          >
-            {isSubmitting ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Joining Workspace...</span>
-              </>
-            ) : (
-              <>
-                <span>Complete Account &amp; Join</span>
-                <ArrowRight className="w-4 h-4" />
-              </>
-            )}
-          </button>
-        </form>
-
-        <div className="mt-6 pt-5 border-t border-[#E2E7E4] text-center text-[12px] text-[#565f6b]">
+    <AuthShell
+      docTitle="Join your team"
+      title={`Join ${orgParam}`}
+      subtitle={
+        <>
+          <span className="inline-flex items-center gap-1.5 mb-2 px-2.5 py-1 rounded-full border border-[#00DF8F]/25 bg-[#00DF8F]/[0.07] text-[#7AF2C4] text-[13px]">
+            <Shield className="w-3.5 h-3.5" aria-hidden="true" />
+            Invited as {roleParam}
+          </span>
+          <span className="block">
+            <strong className="text-white font-medium">{inviterParam}</strong> invited you to deploy with them on PortalOps.
+          </span>
+        </>
+      }
+      footer={
+        <span>
           Already have an account?{' '}
-          <Link to="/login" className="font-semibold text-[#005459] hover:underline cursor-pointer">
+          <Link to="/login" className={authLink}>
             Sign in
           </Link>
+        </span>
+      }
+    >
+      <AuthAlert id="invite-error">{errorMessage}</AuthAlert>
+
+      <form onSubmit={handleSubmit} className="space-y-5" aria-describedby={errorMessage ? 'invite-error' : undefined}>
+        <div>
+          <label htmlFor="invite-email" className={authLabel}>
+            Email address
+          </label>
+          <input id="invite-email" type="email" disabled value={emailParam} className={authInput} />
         </div>
-      </div>
-    </div>
+
+        <div>
+          <label htmlFor="invite-name" className={authLabel}>
+            Your name
+          </label>
+          <input
+            id="invite-name"
+            type="text"
+            autoComplete="name"
+            required
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Jordan Lee"
+            className={authInput}
+          />
+        </div>
+
+        <div>
+          <label htmlFor="invite-password" className={authLabel}>
+            Choose a password
+          </label>
+          <div className="relative">
+            <input
+              id="invite-password"
+              type={showPassword ? 'text' : 'password'}
+              autoComplete="new-password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              aria-describedby="invite-password-hint"
+              className={`${authInput} pr-12`}
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword(!showPassword)}
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-md flex items-center justify-center text-zinc-500 hover:text-zinc-200 transition-colors cursor-pointer"
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+            >
+              {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+            </button>
+          </div>
+          <p id="invite-password-hint" className={authHint}>At least 8 characters, with letters and numbers.</p>
+        </div>
+
+        <div>
+          <label htmlFor="invite-confirm" className={authLabel}>
+            Confirm password
+          </label>
+          <input
+            id="invite-confirm"
+            type={showPassword ? 'text' : 'password'}
+            autoComplete="new-password"
+            required
+            value={confirmPassword}
+            onChange={(e) => setConfirmPassword(e.target.value)}
+            className={authInput}
+          />
+        </div>
+
+        <button type="submit" disabled={isSubmitting} className={authPrimaryBtn}>
+          {isSubmitting ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+              <span>Joining workspace…</span>
+            </>
+          ) : (
+            <>
+              <span>Join workspace</span>
+              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            </>
+          )}
+        </button>
+      </form>
+    </AuthShell>
   )
 }

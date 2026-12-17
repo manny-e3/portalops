@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { useLocation, Link, useNavigate } from 'react-router-dom'
 import {
   LayoutGrid,
@@ -5,210 +6,221 @@ import {
   Server,
   Rocket,
   Users,
-  Clock,
+  ScrollText,
+  Settings,
   LogOut,
   Crown,
-  Sun,
-  Moon,
-  X
+  X,
+  ArrowLeft,
+  CreditCard,
 } from 'lucide-react'
 import { SlipwayLogo } from './SlipwayLogo'
 import { useAuth } from '../context/AuthContext'
-import { useTheme } from '../context/ThemeContext'
+import { platformApi } from '../services/platform.api'
+import { GROUPS, SECTIONS, sectionPath } from '../pages/platform/sections'
+import { cx } from './app/ui'
+
+/** Initials for the avatar fallback. */
+const initials = (name = '', email = '') =>
+  (name.trim() ? name.trim().split(/\s+/).slice(0, 2).map((p) => p[0]) : [email[0] ?? '?']).join('').toUpperCase()
+
+function Avatar({ user }) {
+  const [failed, setFailed] = useState(false)
+  if (user?.avatarUrl && !failed) {
+    return (
+      <img
+        src={user.avatarUrl}
+        alt=""
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+        className="w-8 h-8 rounded-full object-cover border border-app-line shrink-0"
+      />
+    )
+  }
+  return (
+    <span className="w-8 h-8 rounded-full bg-app-accent-soft text-app-accent-text text-[12px] font-semibold flex items-center justify-center shrink-0" aria-hidden="true">
+      {initials(user?.name, user?.email)}
+    </span>
+  )
+}
+
+function NavItem({ item, onClick }) {
+  const Icon = item.icon
+  return (
+    <Link
+      to={item.path}
+      onClick={onClick}
+      aria-current={item.active ? 'page' : undefined}
+      className={cx(
+        'group h-9 px-2.5 rounded-lg flex items-center justify-between gap-2 text-[14px] transition-colors',
+        item.active ? 'bg-app-hover text-app-fg font-medium' : 'text-app-muted hover:text-app-fg hover:bg-app-hover/70',
+      )}
+    >
+      <span className="flex items-center gap-2.5 min-w-0">
+        <Icon className={cx('w-4 h-4 shrink-0', item.active ? 'text-app-accent-text' : 'text-app-subtle group-hover:text-app-muted')} aria-hidden="true" />
+        <span className="truncate">{item.label}</span>
+      </span>
+      {item.badge && (
+        <span
+          title={item.badgeTitle}
+          className={cx(
+            'min-w-[20px] px-1.5 py-px rounded-md text-[11px] font-semibold tabular-nums text-center',
+            item.badgeTone === 'warn' ? 'bg-app-warn-soft text-app-warn' : 'bg-app-accent-soft text-app-accent-text',
+          )}
+        >
+          {item.badge}
+          {item.badgeTitle && <span className="sr-only"> {item.badgeTitle}</span>}
+        </span>
+      )}
+    </Link>
+  )
+}
+
+function GroupLabel({ children, first }) {
+  return <div className={cx('px-2.5 pb-1.5 text-[11.5px] font-medium text-app-subtle', first ? 'pt-1' : 'pt-5')}>{children}</div>
+}
 
 export function DashboardSidebar({ isMobileOpen = false, onCloseMobile }) {
   const location = useLocation()
   const navigate = useNavigate()
-  const { user, isSuperAdmin, logout } = useAuth()
-  const { isDark, toggleTheme } = useTheme()
+  const { user, isSuperAdmin, platformRole, logout, organizationName } = useAuth()
 
-  const navItems = [
-    { label: 'Dashboard', icon: LayoutGrid, path: '/dashboard' },
-    { label: 'Team & Users', icon: Users, path: '/users' },
-    { label: 'Projects', icon: FolderGit2, path: '/projects' },
-    { label: 'Servers', icon: Server, path: '/servers' },
-    { label: 'Deployments', icon: Rocket, path: '/deployments' },
-    { label: 'Audit Log', icon: Clock, path: '/audit-log' },
-  ]
+  // In the platform console the sidebar lists the console's sections instead of the workspace menu.
+  const inConsole = Boolean(platformRole) && location.pathname.startsWith('/platform-admin')
+  const currentSection = new URLSearchParams(location.search).get('section') || 'overview'
 
-  const isItemActive = (path) => {
-    if (path === '/dashboard') {
-      return location.pathname === '/dashboard' || location.pathname === '/'
+  // Console badges, refreshed when moving between sections: open support messages, workspaces
+  // behind on payment, and support views open right now.
+  const [badges, setBadges] = useState({})
+  useEffect(() => {
+    if (!inConsole) return
+    let live = true
+    const count = (promise, pick) => promise.then(pick, () => 0)
+    Promise.all([
+      count(platformApi.getSupportMessages({ status: 'OPEN', pageSize: 1 }), (r) => r?.counts?.OPEN ?? 0),
+      count(platformApi.getBillingOverview(), (r) => r?.attention ?? 0),
+      count(platformApi.getSupportSessions({ active: true, pageSize: 1 }), (r) => r?.total ?? 0),
+    ]).then(([support, billing, access]) => live && setBadges({ support, billing, access }))
+    return () => {
+      live = false
     }
-    return location.pathname.startsWith(path)
-  }
+  }, [inConsole, location.search])
 
-  const handleLogout = () => {
-    logout()
+  const BADGE_TONES = { billing: 'warn', access: 'warn' }
+  const BADGE_TITLES = { support: 'open messages', billing: 'workspaces behind on payment', access: 'support views open now' }
+  const consoleItems = SECTIONS.map((s) => ({
+    label: s.label,
+    icon: s.icon,
+    group: GROUPS.find((g) => g.id === s.group)?.label,
+    path: sectionPath(s.id),
+    active: currentSection === s.id,
+    badge: badges[s.id] ? String(badges[s.id]) : null,
+    badgeTone: BADGE_TONES[s.id] ?? 'info',
+    badgeTitle: BADGE_TITLES[s.id],
+  }))
+
+  const isActive = (path) => (path === '/dashboard' ? location.pathname === '/dashboard' || location.pathname === '/' : location.pathname.startsWith(path))
+  const isAdmin = user?.role === 'ADMIN'
+  const workspaceItems = [
+    { label: 'Dashboard', icon: LayoutGrid, path: '/dashboard' },
+    { label: 'Projects', icon: FolderGit2, path: '/projects' },
+    { label: 'Deployments', icon: Rocket, path: '/deployments' },
+    { label: 'Servers', icon: Server, path: '/servers' },
+    { label: 'Team', icon: Users, path: '/users', group: 'Workspace' },
+    { label: 'Audit log', icon: ScrollText, path: '/audit-log', group: 'Workspace' },
+    { label: 'Settings', icon: Settings, path: '/settings', group: 'Workspace' },
+    ...(isAdmin && user?.organizationId && !user?.supportSession ? [{ label: 'Billing', icon: CreditCard, path: '/billing', group: 'Workspace' }] : []),
+  ].map((i) => ({ ...i, active: isActive(i.path) }))
+
+  const items = inConsole ? consoleItems : workspaceItems
+  const close = () => onCloseMobile?.()
+  const handleLogout = async () => {
+    await logout()
     navigate('/login')
   }
 
-  const handleNavClick = () => {
-    if (onCloseMobile) onCloseMobile()
-  }
-
-  const renderContent = (isMobile = false) => (
-    <div className="flex flex-col justify-between h-full">
-      {/* Top Section */}
-      <div>
-        {/* Brand Header */}
-        <div className="h-[52px] px-4 flex items-center justify-between border-b border-[#253241]">
-          <Link
-            to="/dashboard"
-            onClick={handleNavClick}
-            className="flex items-center gap-2.5 group hover:opacity-90 transition-opacity"
-          >
-            <SlipwayLogo size="md" />
-            <span className="font-semibold text-[15.5px] text-white tracking-tight">
-              PortalOps
-            </span>
-          </Link>
-
-          <div className="flex items-center gap-2">
-            {/* Control Plane Tag (desktop) */}
-            <div className="text-[9px] font-mono leading-tight text-right text-slate-300 font-semibold uppercase tracking-wider pl-1.5 border-l border-slate-700/60 hidden sm:block">
-              <div>PortalOps</div>
-              <div className="text-[8px] text-emerald-400">CONTROL</div>
-              <div className="text-[8px] text-zinc-400">PLANE</div>
-            </div>
-
-            {/* Close button for mobile drawer */}
-            {isMobile && (
-              <button
-                type="button"
-                onClick={onCloseMobile}
-                className="p-1.5 text-zinc-400 hover:text-white rounded-[6px] hover:bg-[#253241] transition-colors cursor-pointer"
-                title="Close Navigation Menu"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Super Admin Platform Operations Portal Switcher */}
-        {isSuperAdmin && (
-          <div className="px-3 pt-2 pb-1">
-            <Link
-              to="/platform-admin"
-              onClick={handleNavClick}
-              className={`w-full px-3 py-2 rounded-[6px] border flex items-center justify-between transition-all group cursor-pointer ${location.pathname.startsWith('/platform-admin')
-                  ? 'bg-amber-400/15 border-amber-400/40 text-amber-300 font-semibold shadow-xs'
-                  : 'bg-[#141416] border-[#27272A] text-zinc-300 hover:text-white hover:border-zinc-600'
-                }`}
-              title="Super-see all tenants and manage platform activities"
-            >
-              <div className="flex items-center gap-2.5 truncate">
-                <Crown className="w-4 h-4 text-amber-400 shrink-0" />
-                <div className="truncate text-left">
-                  <div className="text-[12px] font-semibold text-white tracking-tight flex items-center gap-1">
-                    Platform Admin
-                  </div>
-                  <div className="text-[9.5px] text-zinc-400 font-mono truncate">
-                    Multi-tenant supervisor
-                  </div>
-                </div>
-              </div>
-              <span className="text-[9px] px-1.5 py-0.5 rounded font-mono font-bold bg-amber-400/10 text-amber-300 border border-amber-400/20 uppercase">
-                ROOT
-              </span>
-            </Link>
-          </div>
+  const content = (isMobile) => (
+    <div className="flex flex-col h-full">
+      {/* Brand and workspace */}
+      <div className="h-14 px-4 flex items-center justify-between gap-2 border-b border-app-line shrink-0">
+        <Link to="/dashboard" onClick={close} className="flex items-center gap-2.5 min-w-0">
+          <SlipwayLogo size="sm" />
+          <span className="min-w-0">
+            <span className="block text-[14px] font-semibold text-app-fg leading-tight">PortalOps</span>
+            <span className="block text-[12px] text-app-subtle leading-tight truncate">{inConsole ? 'Platform console' : organizationName}</span>
+          </span>
+        </Link>
+        {isMobile && (
+          <button type="button" onClick={onCloseMobile} className="p-1.5 rounded-lg text-app-muted hover:text-app-fg hover:bg-app-hover cursor-pointer" aria-label="Close menu">
+            <X className="w-5 h-5" />
+          </button>
         )}
-
-        {/* Navigation Links */}
-        <nav className="p-3 space-y-1">
-          {navItems.map((item) => {
-            const isActive = isItemActive(item.path)
-            const Icon = item.icon
-
-            return (
-              <Link
-                key={item.label}
-                to={item.path}
-                onClick={handleNavClick}
-                className={`w-full h-[40px] px-3 rounded-[6px] flex items-center justify-between text-[14px] font-medium transition-colors cursor-pointer ${isActive
-                    ? 'bg-[#2D3A4B] text-white shadow-xs font-semibold'
-                    : 'text-[#8F9CA7] hover:bg-[#253241] hover:text-white'
-                  }`}
-              >
-                <div className="flex items-center gap-3">
-                  <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-[#8F9CA7]'}`} />
-                  <span>{item.label}</span>
-                </div>
-                {item.badge && (
-                  <span className="px-1.5 py-0.2 rounded text-[10px] font-mono font-semibold bg-[#E2F0FD] text-[#005459]">
-                    {item.badge}
-                  </span>
-                )}
-              </Link>
-            )
-          })}
-        </nav>
       </div>
 
-      {/* Bottom Profile Section */}
-      <div className="p-3 border-t border-[#253241]">
-        <div
-          className={`flex items-center justify-between p-2 rounded-[6px] transition-colors ${location.pathname === '/profile'
-              ? 'bg-[#253241] ring-1 ring-[#005459]'
-              : 'hover:bg-[#253241]/70'
-            }`}
-        >
+      <nav className="flex-1 overflow-y-auto px-3 py-3" aria-label={inConsole ? 'Platform console' : 'Workspace'}>
+        {inConsole ? (
+          <Link
+            to="/dashboard"
+            onClick={close}
+            className="mb-2 h-9 px-2.5 rounded-lg flex items-center gap-2.5 text-[13.5px] text-app-muted hover:text-app-fg hover:bg-app-hover/70"
+          >
+            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+            Back to workspace
+          </Link>
+        ) : (
+          isSuperAdmin && (
+            <Link
+              to="/platform-admin"
+              onClick={close}
+              className="mb-3 px-2.5 py-2 rounded-lg border border-app-line bg-app-raised flex items-center gap-2.5 text-[13.5px] text-app-fg hover:border-app-line-strong transition-colors"
+            >
+              <Crown className="w-4 h-4 text-app-warn shrink-0" aria-hidden="true" />
+              <span className="min-w-0">
+                <span className="block font-medium leading-tight">Platform console</span>
+                <span className="block text-[12px] text-app-subtle leading-tight">All workspaces</span>
+              </span>
+            </Link>
+          )
+        )}
+
+        <div className="space-y-0.5">
+          {items.map((item, i) => (
+            <div key={item.path + item.label}>
+              {item.group && item.group !== items[i - 1]?.group && <GroupLabel first={i === 0}>{item.group}</GroupLabel>}
+              <NavItem item={item} onClick={close} />
+            </div>
+          ))}
+        </div>
+      </nav>
+
+      {/* Account */}
+      <div className="p-3 border-t border-app-line shrink-0">
+        <div className="flex items-center gap-1">
           <Link
             to="/profile"
-            onClick={handleNavClick}
-            className="flex items-center gap-2.5 overflow-hidden flex-1 min-w-0 group"
-            title="View & Edit Profile"
+            onClick={close}
+            className={cx(
+              'flex-1 min-w-0 flex items-center gap-2.5 p-1.5 rounded-lg transition-colors',
+              location.pathname === '/profile' ? 'bg-app-hover' : 'hover:bg-app-hover/70',
+            )}
           >
-            <div className="relative shrink-0">
-              <img
-                src={user?.avatar || '/avatar.jpg'}
-                alt={user?.name || 'User'}
-                referrerPolicy="no-referrer"
-                onError={(e) => {
-                  if (e.currentTarget.src !== `${window.location.origin}/avatar.jpg`) {
-                    e.currentTarget.src = '/avatar.jpg'
-                  }
-                }}
-                className="w-8 h-8 rounded-full object-cover border border-slate-600 shrink-0 group-hover:border-teal-400 transition-colors"
-              />
-              {isSuperAdmin && (
-                <Crown className="w-3 h-3 text-[#E5C07B] absolute -top-1 -right-1 drop-shadow" />
-              )}
-            </div>
-            <div className="truncate">
-              <div className="text-[13px] font-semibold text-white leading-tight truncate flex items-center gap-1 group-hover:text-teal-300 transition-colors">
-                <span>{user?.name || 'Alex Mercer'}</span>
-              </div>
-              <div className="text-[11px] text-[#8F9CA7] leading-tight truncate mt-0.5 flex items-center gap-1">
-                {isSuperAdmin ? (
-                  <span className="text-zinc-300 font-semibold font-mono text-[10px]">SUPER ADMIN</span>
-                ) : (
-                  <span>{user?.roleTitle || user?.role || 'Team Member'}</span>
-                )}
-              </div>
-            </div>
+            <Avatar user={user} />
+            <span className="min-w-0">
+              <span className="block text-[13.5px] font-medium text-app-fg leading-tight truncate">{user?.name || user?.email || 'Your profile'}</span>
+              <span className="block text-[12px] text-app-subtle leading-tight truncate">
+                {platformRole ? `Platform ${platformRole.toLowerCase()}` : { ADMIN: 'Admin', DEPLOYER: 'Deployer', VIEWER: 'Viewer' }[user?.role] ?? ''}
+              </span>
+            </span>
           </Link>
-
-          <div className="flex items-center gap-1 shrink-0 ml-1">
-            <button
-              type="button"
-              onClick={toggleTheme}
-              title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-              className="p-1.5 text-[#8F9CA7] hover:text-white rounded-[4px] hover:bg-[#1B2430] transition-colors cursor-pointer"
-            >
-              {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
-            </button>
-            <button
-              type="button"
-              onClick={handleLogout}
-              title="Sign out of PortalOps"
-              className="p-1.5 text-[#8F9CA7] hover:text-red-400 rounded-[4px] hover:bg-[#1B2430] transition-colors cursor-pointer"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="p-2 rounded-lg text-app-subtle hover:text-app-err hover:bg-app-hover cursor-pointer"
+            aria-label="Sign out"
+            title="Sign out"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
         </div>
       </div>
     </div>
@@ -216,24 +228,13 @@ export function DashboardSidebar({ isMobileOpen = false, onCloseMobile }) {
 
   return (
     <>
-      {/* 1. Desktop Persistent Sidebar (hidden on mobile, visible md+) */}
-      <aside className="w-[240px] bg-[#1B2430] text-[#8F9CA7] flex flex-col justify-between h-full shrink-0 select-none border-r border-[#24313E] hidden md:flex overflow-y-auto scrollbar-none z-30">
-        {renderContent(false)}
-      </aside>
+      <aside className="hidden md:flex w-[248px] shrink-0 h-full flex-col bg-app-sidebar border-r border-app-line">{content(false)}</aside>
 
-      {/* 2. Mobile Slide-Over Drawer with Backdrop (visible only when isMobileOpen) */}
       {isMobileOpen && (
-        <div className="fixed inset-0 z-50 md:hidden flex select-none">
-          {/* Backdrop */}
-          <div
-            className="fixed inset-0 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200"
-            onClick={onCloseMobile}
-            aria-hidden="true"
-          />
-
-          {/* Drawer Panel */}
-          <aside className="relative w-[270px] max-w-[85vw] bg-[#1B2430] text-[#8F9CA7] flex flex-col justify-between h-full shadow-2xl border-r border-[#24313E] z-10 animate-in slide-in-from-left duration-200 overflow-y-auto scrollbar-none">
-            {renderContent(true)}
+        <div className="fixed inset-0 z-50 md:hidden flex">
+          <div className="fixed inset-0 bg-black/60" onClick={onCloseMobile} aria-hidden="true" />
+          <aside className="relative w-[280px] max-w-[85vw] h-full flex flex-col bg-app-sidebar border-r border-app-line shadow-2xl" aria-label="Navigation">
+            {content(true)}
           </aside>
         </div>
       )}

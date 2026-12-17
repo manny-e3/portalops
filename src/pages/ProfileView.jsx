@@ -1,42 +1,22 @@
-import { useState, useEffect, useId } from 'react'
-import {
-  User,
-  Mail,
-  Shield,
-  KeyRound,
-  Building2,
-  CheckCircle2,
-  AlertCircle,
-  Clock,
-  Lock,
-  Eye,
-  EyeOff,
-  Save,
-  Loader2,
-  Crown,
-  Sparkles,
-  Layers,
-  Laptop,
-  Check,
-  Smartphone,
-  ShieldAlert,
-  Sliders,
-  Bell,
-  Send,
-  Zap,
-  Rocket
-} from 'lucide-react'
+import { useState, useEffect } from 'react'
+import { Eye, EyeOff, KeyRound, Moon, Save, Sun } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import { useTheme } from '../context/ThemeContext'
 import { can } from '../utils/permissions'
+import { TwoFactorSection } from './settings/TwoFactorSection'
+import { Alert, Badge, Button, Field, PageHeader, Panel, Tabs, Toggle, inputClass, cx } from '../components/app/ui'
 
 export function ProfileView() {
-  const { user, isSuperAdmin, organizationName, updateProfile, changePassword, sendTestAlert } = useAuth()
+  const { user, isSuperAdmin, platformRole, organizationName, updateProfile, changePassword } = useAuth()
   const { showToast } = useToast()
   const { isDark, toggleTheme } = useTheme()
 
-  const [activeTab, setActiveTab] = useState('details') // 'details' | 'security' | 'permissions' | 'preferences'
+  // ?tab=security opens a tab directly (the platform console links here to turn on 2FA).
+  const [activeTab, setActiveTab] = useState(() => {
+    const tab = new URLSearchParams(window.location.search).get('tab')
+    return ['details', 'security', 'permissions', 'preferences'].includes(tab) ? tab : 'details'
+  })
 
   // Profile fields state
   const [name, setName] = useState(user?.name || '')
@@ -60,82 +40,33 @@ export function ProfileView() {
   // Notification preferences state
   const [notifyDeploys, setNotifyDeploys] = useState(user?.notifyDeploySuccess !== false)
   const [notifyFailures, setNotifyFailures] = useState(user?.notifyDeployFailures !== false)
-  const [notifyTeam, setNotifyTeam] = useState(user?.notifyTeamChanges !== false)
   const [isUpdatingAlerts, setIsUpdatingAlerts] = useState(false)
-  const [sendingTestAlert, setSendingTestAlert] = useState(null) // null | string
 
   useEffect(() => {
     if (user) {
       if (user.notifyDeploySuccess !== undefined) setNotifyDeploys(user.notifyDeploySuccess !== false)
       if (user.notifyDeployFailures !== undefined) setNotifyFailures(user.notifyDeployFailures !== false)
-      if (user.notifyTeamChanges !== undefined) setNotifyTeam(user.notifyTeamChanges !== false)
     }
-  }, [user?.notifyDeploySuccess, user?.notifyDeployFailures, user?.notifyTeamChanges])
+  }, [user?.notifyDeploySuccess, user?.notifyDeployFailures])
 
+  // Email alerts for this person (deploy.job reads these). Only the two deploy alerts are ever sent.
   const handleToggleAlert = async (key, newValue) => {
-    let nextFailures = notifyFailures
-    let nextDeploys = notifyDeploys
-    let nextTeam = notifyTeam
-
-    if (key === 'failures') {
-      setNotifyFailures(newValue)
-      nextFailures = newValue
-    } else if (key === 'deploys') {
-      setNotifyDeploys(newValue)
-      nextDeploys = newValue
-    } else if (key === 'team') {
-      setNotifyTeam(newValue)
-      nextTeam = newValue
-    }
-
+    const next = { notifyDeployFailures: notifyFailures, notifyDeploySuccess: notifyDeploys, [key]: newValue }
+    const set = key === 'notifyDeployFailures' ? setNotifyFailures : setNotifyDeploys
+    set(newValue)
     setIsUpdatingAlerts(true)
     try {
-      await updateProfile({
-        notifyDeployFailures: nextFailures,
-        notifyDeploySuccess: nextDeploys,
-        notifyTeamChanges: nextTeam,
-      })
-      showToast({
-        type: 'success',
-        title: 'Preferences Saved',
-        message: 'Your email alert preferences have been updated.',
-      })
+      await updateProfile(next)
+      showToast({ type: 'success', title: 'Email alerts saved' })
     } catch (err) {
-      // Revert if error
-      if (key === 'failures') setNotifyFailures(!newValue)
-      if (key === 'deploys') setNotifyDeploys(!newValue)
-      if (key === 'team') setNotifyTeam(!newValue)
-      showToast({
-        type: 'error',
-        title: 'Save Failed',
-        message: err.message || 'Could not update alert preferences.',
-      })
+      set(!newValue)
+      showToast({ type: 'error', title: 'Not saved', message: err.message || 'Could not update your email alerts.' })
     } finally {
       setIsUpdatingAlerts(false)
     }
   }
 
-  const handleSendTestAlert = async (type) => {
-    setSendingTestAlert(type)
-    try {
-      const res = await sendTestAlert(type)
-      showToast({
-        type: 'success',
-        title: 'Test Email Dispatched',
-        message: res?.message || `A test alert has been sent to ${user?.email}. Check your inbox!`,
-      })
-    } catch (err) {
-      showToast({
-        type: 'error',
-        title: 'Test Failed',
-        message: err.message || 'Could not send test email. Please check SMTP settings.',
-      })
-    } finally {
-      setSendingTestAlert(null)
-    }
-  }
-
-  const userRole = (user?.role || 'ADMIN').toUpperCase()
+  const userRole = (user?.role || '').toUpperCase()
 
   const handleSaveProfile = async (e) => {
     e.preventDefault()
@@ -171,7 +102,7 @@ export function ProfileView() {
     setPasswordError(null)
 
     if (newPassword.length < 8) {
-      setPasswordError('New password must be at least 8 characters long.')
+      setPasswordError('New password must be at least 8 characters, with a letter and a number.')
       return
     }
     if (!/[A-Za-z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
@@ -204,539 +135,212 @@ export function ProfileView() {
     }
   }
 
-  // Password strength calculator
-  const getPasswordStrength = (pwd) => {
-    if (!pwd) return { label: 'Empty', pct: 0, color: 'bg-zinc-200 dark:bg-zinc-800' }
+  // Password strength, a hint only: the API's own rule is the minimum length.
+  const strength = (() => {
+    if (!newPassword) return null
     let score = 0
-    if (pwd.length >= 8) score += 1
-    if (pwd.length >= 12) score += 1
-    if (/[A-Z]/.test(pwd)) score += 1
-    if (/[0-9]/.test(pwd)) score += 1
-    if (/[^A-Za-z0-9]/.test(pwd)) score += 1
+    if (newPassword.length >= 8) score += 1
+    if (newPassword.length >= 12) score += 1
+    if (/[A-Z]/.test(newPassword)) score += 1
+    if (/[0-9]/.test(newPassword)) score += 1
+    if (/[^A-Za-z0-9]/.test(newPassword)) score += 1
+    if (score <= 2) return { label: 'Weak', pct: 33, cls: 'bg-app-err' }
+    if (score <= 4) return { label: 'Fair', pct: 66, cls: 'bg-app-warn' }
+    return { label: 'Strong', pct: 100, cls: 'bg-app-ok' }
+  })()
 
-    if (score <= 2) return { label: 'Weak', pct: 33, color: 'bg-[#BA1A1A]' }
-    if (score <= 4) return { label: 'Moderate', pct: 66, color: 'bg-[#B87E0C]' }
-    return { label: 'Strong', pct: 100, color: 'bg-[#2E8B57]' }
-  }
-
-  const pwStrength = getPasswordStrength(newPassword)
-
-  // Permissions summary
+  // What this role may do, checked with the same map the app uses.
   const capabilities = [
-    { key: 'projects:manage', title: 'Manage Repositories & Services', desc: 'Create, edit, and configure projects and target servers.' },
-    { key: 'deploy:create', title: 'Trigger Deployments', desc: 'Execute manual pipeline releases and dispatch deployments to nodes.' },
-    { key: 'deploy:rollback', title: 'Rollback Deployments', desc: 'Safely revert targets to previous stable production release commits.' },
-    { key: 'servers:manage', title: 'Manage Target Fleet', desc: 'Register Linux / Unix VPS servers, manage SSH credentials, and health probes.' },
-    { key: 'users:manage', title: 'Team Access & IAM', desc: 'Invite engineers, configure roles, and rotate credentials.' },
+    ['deploy:create', 'Start deploys', 'Deploy a project to its targets by hand.'],
+    ['deploy:rollback', 'Roll back', 'Redeploy an earlier successful commit.'],
+    ['projects:manage', 'Manage projects', 'Create and change projects, targets and their environment variables.'],
+    ['servers:manage', 'Manage servers', 'Add servers and change their SSH access.'],
+    ['users:manage', 'Manage the team', 'Add members, change roles, deactivate accounts.'],
+    ['audit:view', 'Read the audit log', 'See who changed what in the workspace.'],
   ]
 
+  const tabs = [
+    { id: 'details', label: 'Details' },
+    { id: 'security', label: 'Password and sign-in' },
+    { id: 'permissions', label: 'Your role' },
+    { id: 'preferences', label: 'Preferences' },
+  ]
+
+  const pwToggle = (shown, setShown, label) => (
+    <button
+      type="button"
+      onClick={() => setShown(!shown)}
+      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-app-subtle hover:text-app-fg cursor-pointer"
+      aria-label={shown ? `Hide ${label}` : `Show ${label}`}
+    >
+      {shown ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+    </button>
+  )
+
   return (
-    <div className="space-y-6 max-w-[1100px] mx-auto pb-12">
-      {/* 1. Header & Breadcrumb */}
-      <div>
-        <div className="text-[11px] font-mono uppercase tracking-wider text-[#565f6b] dark:text-zinc-400 font-semibold">
-          PLATFORM <span className="text-[#8F9CA7] dark:text-zinc-600">/</span> ACCOUNT <span className="text-[#8F9CA7] dark:text-zinc-600">/</span> PROFILE SETTINGS
-        </div>
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mt-1">
-          <div>
-            <h1 className="text-[26px] font-bold text-[#101d26] dark:text-white tracking-tight leading-tight">
-              Profile &amp; Account
-            </h1>
-            <p className="text-[13px] text-[#565f6b] dark:text-zinc-400 mt-0.5">
-              Manage your personal credentials, workspace affiliations, and platform release roles.
+    <div className="max-w-[920px]">
+      <PageHeader title="Your profile" description="Your name, password, two-factor sign-in and email alerts." />
+
+      <Panel className="mb-6">
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="w-14 h-14 rounded-full bg-app-accent-soft text-app-accent-text flex items-center justify-center text-[18px] font-semibold overflow-hidden shrink-0" aria-hidden="true">
+            {user?.avatar && user.avatar !== '/avatar.jpg' ? (
+              <img src={user.avatar} alt="" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+            ) : (
+              (user?.name || user?.email || '?').slice(0, 2).toUpperCase()
+            )}
+          </div>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-[17px] font-semibold text-app-fg">{user?.name || user?.email}</h2>
+              {userRole && <Badge tone="accent">{userRole.charAt(0) + userRole.slice(1).toLowerCase()}</Badge>}
+              {isSuperAdmin && platformRole && <Badge tone="warn">Platform {String(platformRole).toLowerCase().replace(/_/g, ' ')}</Badge>}
+            </div>
+            <p className="mt-0.5 text-[13px] text-app-muted">
+              {user?.email}
+              {user?.roleTitle && ` · ${user.roleTitle}`}
+              {organizationName && ` · ${organizationName}`}
             </p>
           </div>
-
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-1 rounded-[5px] bg-[#E2F0FD] dark:bg-[#005459]/20 text-[#005459] dark:text-teal-300 font-mono text-[11px] font-semibold border border-[#BEDDF7] dark:border-[#005459]/40 flex items-center gap-1.5">
-              <Building2 className="w-3.5 h-3.5" />
-              <span>{organizationName || 'Primary Workspace'}</span>
-            </span>
-          </div>
         </div>
-      </div>
+      </Panel>
 
-      {/* 2. Hero Profile Identity Card */}
-      <div className="bg-white dark:bg-[#0D1219] border border-zinc-200 dark:border-zinc-800 rounded-[8px] p-4 sm:p-6 shadow-xs">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="flex items-center gap-4">
-            <div className="relative">
-              <div className="w-16 h-16 rounded-full bg-[#E2F0FD] dark:bg-[#005459] border-2 border-zinc-200 dark:border-zinc-700 flex items-center justify-center text-[#005459] dark:text-white font-bold text-[22px] font-mono shadow-xs overflow-hidden">
-                {user?.avatar && user.avatar !== '/avatar.jpg' ? (
-                  <img
-                    src={user.avatar}
-                    alt={user.name}
-                    referrerPolicy="no-referrer"
-                    onError={(e) => {
-                      e.currentTarget.src = '/avatar.jpg'
-                    }}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  (user?.name || user?.email || 'User').slice(0, 2).toUpperCase()
-                )}
-              </div>
-              {isSuperAdmin && (
-                <div className="w-5 h-5 rounded-full bg-amber-400 text-zinc-950 flex items-center justify-center absolute -top-1 -right-1 shadow-xs" title="Super Admin / Owner">
-                  <Crown className="w-3 h-3 fill-current" />
-                </div>
-              )}
-            </div>
+      <Tabs className="mb-6" items={tabs} value={activeTab} onChange={setActiveTab} />
 
-            <div className="space-y-1">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-[18px] font-bold text-zinc-950 dark:text-white leading-tight">
-                  {user?.name || 'Workspace User'}
-                </h2>
-                {isSuperAdmin ? (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-[#FAF3E7] dark:bg-amber-950/40 border border-[#F1D6A4] dark:border-amber-800 text-[10px] font-bold font-mono text-[#B87E0C] dark:text-amber-300">
-                    <Crown className="w-3 h-3" />
-                    <span>SUPER ADMIN</span>
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-[#E2F0FD] dark:bg-[#005459]/20 border border-[#BEDDF7] dark:border-[#005459]/40 text-[10px] font-semibold font-mono text-[#005459] dark:text-teal-300">
-                    <Shield className="w-3 h-3" />
-                    <span>{userRole}</span>
-                  </span>
-                )}
-              </div>
-
-              <div className="flex items-center gap-3 text-[12px] font-mono text-zinc-500 dark:text-zinc-400">
-                <span>{user?.email}</span>
-                <span>•</span>
-                <span>{user?.roleTitle || (userRole === 'ADMIN' ? 'Staff Platform Engineer' : 'Platform Deployer')}</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Quick Status Badges */}
-          <div className="flex flex-wrap items-center gap-2 pt-4 md:pt-0 border-t md:border-t-0 border-zinc-100 dark:border-zinc-800">
-            <div className="p-2.5 rounded-[6px] bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-[11px] font-mono flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-[#2E8B57]" />
-              <div>
-                <div className="text-zinc-400 text-[9px] uppercase font-bold">Email Status</div>
-                <div className="font-semibold text-zinc-900 dark:text-zinc-100">Confirmed</div>
-              </div>
-            </div>
-
-            <div className="p-2.5 rounded-[6px] bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-[11px] font-mono flex items-center gap-2">
-              <Clock className="w-4 h-4 text-zinc-400" />
-              <div>
-                <div className="text-zinc-400 text-[9px] uppercase font-bold">Session State</div>
-                <div className="font-semibold text-zinc-900 dark:text-zinc-100">Active (Live)</div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* 3. Navigation Sub-Tabs */}
-      <div className="flex items-center gap-1 border-b border-zinc-200 dark:border-zinc-800 pb-px overflow-x-auto scrollbar-none">
-        {[
-          { id: 'details', label: 'General Details', icon: User },
-          { id: 'security', label: 'Security & Password', icon: KeyRound },
-          { id: 'permissions', label: 'Role & Permissions', icon: Shield },
-          { id: 'preferences', label: 'Preferences', icon: Sliders },
-        ].map((tab) => {
-          const Icon = tab.icon
-          const isActive = activeTab === tab.id
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`h-[38px] px-3.5 rounded-t-[6px] text-[13px] font-medium flex items-center gap-2 transition-colors cursor-pointer relative shrink-0 whitespace-nowrap ${isActive
-                ? 'bg-white dark:bg-[#0D1219] text-[#005459] dark:text-teal-300 font-bold border-t border-x border-zinc-200 dark:border-zinc-800 shadow-2xs'
-                : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800/40'
-                }`}
-            >
-              <Icon className="w-4 h-4" />
-              <span>{tab.label}</span>
-              {isActive && (
-                <span className="absolute bottom-[-1px] left-0 right-0 h-[2px] bg-[#005459] dark:bg-teal-400" />
-              )}
-            </button>
-          )
-        })}
-      </div>
-
-      {/* 4. Tab 1: General Details Form */}
       {activeTab === 'details' && (
-        <div className="bg-white dark:bg-[#0D1219] border border-zinc-200 dark:border-zinc-800 rounded-[8px] p-4 sm:p-6 shadow-xs space-y-6">
-          <div>
-            <h3 className="text-[16px] font-bold text-zinc-900 dark:text-white">
-              Personal Information
-            </h3>
-            <p className="text-[12.5px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-              Update your display name and role title shown across deployments and audit trails.
-            </p>
-          </div>
-
-          <form onSubmit={handleSaveProfile} className="space-y-4 max-w-[560px]">
-            <div>
-              <label className="block text-[12px] font-medium text-zinc-800 dark:text-zinc-200 mb-1">
-                Full Name <span className="text-[#BA1A1A]">*</span>
-              </label>
-              <div className="relative">
-                <User className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
-                <input
-                  type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Jordan Lee"
-                  className="w-full h-[36px] pl-8 pr-3 bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-[6px] text-[13px] text-zinc-900 dark:text-zinc-100 outline-none focus:border-[#005459] dark:focus:border-teal-400 focus:ring-1 focus:ring-[#005459]"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-[12px] font-medium text-zinc-800 dark:text-zinc-200 mb-1">
-                Email Address
-              </label>
-              <div className="relative">
-                <Mail className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
-                <input
-                  type="email"
-                  readOnly
-                  disabled
-                  value={user?.email || ''}
-                  className="w-full h-[36px] pl-8 pr-3 bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-800 rounded-[6px] text-[13px] font-mono text-zinc-500 dark:text-zinc-400 cursor-not-allowed select-all"
-                />
-              </div>
-              <p className="text-[11px] text-zinc-400 mt-1">
-                Your email address is your verified platform identifier and cannot be changed directly.
-              </p>
-            </div>
-
-            <div>
-              <label className="block text-[12px] font-medium text-zinc-800 dark:text-zinc-200 mb-1">
-                Job Title / Team
-              </label>
-              <input
-                type="text"
-                value={roleTitle}
-                onChange={(e) => setRoleTitle(e.target.value)}
-                placeholder="e.g. Staff Platform Engineer"
-                className="w-full h-[36px] px-3 bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-[6px] text-[13px] text-zinc-900 dark:text-zinc-100 outline-none focus:border-[#005459] dark:focus:border-teal-400 focus:ring-1 focus:ring-[#005459]"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[12px] font-medium text-zinc-800 dark:text-zinc-200 mb-1">
-                Workspace Affiliation
-              </label>
-              <div className="flex items-center gap-2 p-3 bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-[6px]">
-                <Building2 className="w-4 h-4 text-[#005459] dark:text-teal-400" />
-                <div className="text-[12px]">
-                  <span className="font-semibold text-zinc-900 dark:text-white">{organizationName || 'Primary Workspace'}</span>
-                  <span className="text-zinc-400 text-[11px] font-mono ml-2"> </span>
-                </div>
-              </div>
-            </div>
-
-            <div className="pt-2">
-              <button
-                type="submit"
-                disabled={isUpdatingProfile}
-                className="h-[36px] px-4 rounded-[6px] bg-[#005459] hover:bg-[#0B5459] text-white text-[12px] font-medium flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50 shadow-xs"
-              >
-                {isUpdatingProfile ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Saving Changes...</span>
-                  </>
-                ) : (
-                  <>
-                    <Save className="w-3.5 h-3.5" />
-                    <span>Save Profile Details</span>
-                  </>
-                )}
-              </button>
-            </div>
+        <Panel title="Details" description="Shown to your team, on deploys you start and in the audit log.">
+          <form onSubmit={handleSaveProfile} className="space-y-4 max-w-[520px]">
+            <Field label="Name">
+              {(id) => <input id={id} type="text" required maxLength={191} value={name} onChange={(e) => setName(e.target.value)} className={inputClass} />}
+            </Field>
+            <Field label="Email" hint="Your sign-in address. It can’t be changed here.">
+              {(id, describedBy) => <input id={id} aria-describedby={describedBy} type="email" disabled value={user?.email || ''} className={inputClass} />}
+            </Field>
+            <Field label="Job title" optional>
+              {(id) => (
+                <input id={id} type="text" maxLength={191} value={roleTitle} onChange={(e) => setRoleTitle(e.target.value)} placeholder="e.g. Backend engineer" className={inputClass} />
+              )}
+            </Field>
+            <Button type="submit" tone="primary" icon={Save} loading={isUpdatingProfile}>
+              Save
+            </Button>
           </form>
-        </div>
+        </Panel>
       )}
 
-      {/* 5. Tab 2: Security & Password */}
       {activeTab === 'security' && (
         <div className="space-y-6">
-          {/* Password Change Card */}
-          <div className="bg-white dark:bg-[#0D1219] border border-zinc-200 dark:border-zinc-800 rounded-[8px] p-4 sm:p-6 shadow-xs space-y-5">
-            <div>
-              <h3 className="text-[16px] font-bold text-zinc-900 dark:text-white">
-                Change Password
-              </h3>
-              <p className="text-[12.5px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-                Passwords are cryptographically hashed with Argon2id. Changing your password logs you out on all other active devices.
-              </p>
-            </div>
-
-            {passwordError && (
-              <div className="p-3 rounded-[6px] bg-[#FAEBE9] dark:bg-red-950/30 border border-[#F1B5AC] dark:border-red-900/50 text-[#BA1A1A] dark:text-red-300 text-[12.5px] flex items-center gap-2.5">
-                <AlertCircle className="w-4 h-4 shrink-0 text-[#BA1A1A]" />
-                <span>{passwordError}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleChangePassword} className="space-y-4 max-w-[500px]">
-              <div>
-                <label className="block text-[12px] font-medium text-zinc-800 dark:text-zinc-200 mb-1">
-                  Current Password <span className="text-[#BA1A1A]">*</span>
-                </label>
-                <div className="relative">
-                  <Lock className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
-                  <input
-                    type={showCurrentPw ? 'text' : 'password'}
-                    required
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                    placeholder="••••••••••••"
-                    className="w-full h-[36px] pl-8 pr-10 bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-[6px] text-[13px] text-zinc-900 dark:text-zinc-100 outline-none focus:border-[#005459] dark:focus:border-teal-400"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowCurrentPw(!showCurrentPw)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
-                  >
-                    {showCurrentPw ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[12px] font-medium text-zinc-800 dark:text-zinc-200 mb-1">
-                  New Password <span className="text-[#BA1A1A]">*</span>
-                </label>
-                <div className="relative">
-                  <KeyRound className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
-                  <input
-                    type={showNewPw ? 'text' : 'password'}
-                    required
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="Min 8 characters (letters + numbers)"
-                    className="w-full h-[36px] pl-8 pr-10 bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-[6px] text-[13px] text-zinc-900 dark:text-zinc-100 outline-none focus:border-[#005459] dark:focus:border-teal-400"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowNewPw(!showNewPw)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
-                  >
-                    {showNewPw ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                  </button>
-                </div>
-
-                {newPassword && (
-                  <div className="mt-2 space-y-1">
-                    <div className="flex items-center justify-between text-[11px] font-mono">
-                      <span className="text-zinc-500">Strength:</span>
-                      <span className="font-semibold">{pwStrength.label}</span>
-                    </div>
-                    <div className="h-1.5 w-full bg-zinc-100 dark:bg-zinc-800 rounded-full overflow-hidden">
-                      <div className={`h-full ${pwStrength.color} transition-all duration-300`} style={{ width: `${pwStrength.pct}%` }} />
-                    </div>
+          <Panel title="Password" description="Changing it signs you out everywhere else.">
+            <form onSubmit={handleChangePassword} className="space-y-4 max-w-[460px]">
+              {passwordError && <Alert tone="err">{passwordError}</Alert>}
+              <Field label="Current password">
+                {(id) => (
+                  <div className="relative">
+                    <input
+                      id={id}
+                      type={showCurrentPw ? 'text' : 'password'}
+                      required
+                      autoComplete="current-password"
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      className={cx(inputClass, 'pr-10')}
+                    />
+                    {pwToggle(showCurrentPw, setShowCurrentPw, 'current password')}
                   </div>
                 )}
-              </div>
-
-              <div>
-                <label className="block text-[12px] font-medium text-zinc-800 dark:text-zinc-200 mb-1">
-                  Confirm New Password <span className="text-[#BA1A1A]">*</span>
-                </label>
-                <div className="relative">
-                  <Lock className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
-                  <input
-                    type="password"
-                    required
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Re-enter new password"
-                    className="w-full h-[36px] pl-8 pr-3 bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-[6px] text-[13px] text-zinc-900 dark:text-zinc-100 outline-none focus:border-[#005459] dark:focus:border-teal-400"
-                  />
+              </Field>
+              <Field label="New password" hint="At least 8 characters, with a letter and a number.">
+                {(id, describedBy) => (
+                  <div className="relative">
+                    <input
+                      id={id}
+                      aria-describedby={describedBy}
+                      type={showNewPw ? 'text' : 'password'}
+                      required
+                      autoComplete="new-password"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      className={cx(inputClass, 'pr-10')}
+                    />
+                    {pwToggle(showNewPw, setShowNewPw, 'new password')}
+                  </div>
+                )}
+              </Field>
+              {strength && (
+                <div className="space-y-1" aria-live="polite">
+                  <div className="flex justify-between text-[12.5px] text-app-muted">
+                    <span>Strength</span>
+                    <span className="text-app-fg">{strength.label}</span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-app-line overflow-hidden">
+                    <div className={cx('h-full transition-all', strength.cls)} style={{ width: `${strength.pct}%` }} />
+                  </div>
                 </div>
-              </div>
-
-              <div className="pt-2">
-                <button
-                  type="submit"
-                  disabled={isChangingPw}
-                  className="h-[36px] px-4 rounded-[6px] bg-[#101d26] dark:bg-zinc-100 dark:text-zinc-950 text-white text-[12px] font-medium flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50 shadow-xs"
-                >
-                  {isChangingPw ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Updating Password...</span>
-                    </>
-                  ) : (
-                    <>
-                      <KeyRound className="w-3.5 h-3.5" />
-                      <span>Update Account Password</span>
-                    </>
-                  )}
-                </button>
-              </div>
+              )}
+              <Field label="Confirm new password">
+                {(id) => (
+                  <input id={id} type="password" required autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} className={inputClass} />
+                )}
+              </Field>
+              <Button type="submit" tone="primary" icon={KeyRound} loading={isChangingPw}>
+                Change password
+              </Button>
             </form>
-          </div>
+          </Panel>
 
-
+          <TwoFactorSection />
         </div>
       )}
 
-      {/* 6. Tab 3: Permissions Matrix */}
       {activeTab === 'permissions' && (
-        <div className="bg-white dark:bg-[#0D1219] border border-zinc-200 dark:border-zinc-800 rounded-[8px] p-4 sm:p-6 shadow-xs space-y-5">
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="text-[16px] font-bold text-zinc-900 dark:text-white">
-                Assigned Platform Permissions
-              </h3>
-              <p className="text-[12.5px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-                Your account is assigned the <strong className="text-[#005459] dark:text-teal-300 font-mono">{userRole}</strong> role in <strong>{organizationName}</strong>.
-              </p>
-            </div>
-
-            <span className="px-3 py-1 rounded-[5px] bg-[#E2F0FD] dark:bg-[#005459]/20 text-[#005459] dark:text-teal-300 border border-[#BEDDF7] dark:border-[#005459]/40 font-mono text-[12px] font-bold">
-              Role: {userRole}
-            </span>
-          </div>
-
-          <div className="divide-y divide-zinc-100 dark:divide-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-[6px] overflow-hidden">
-            {capabilities.map((cap) => {
-              const hasPermission = can(userRole, cap.key)
+        <Panel title="Your role" description={`You are ${userRole ? `a${/^[AEIOU]/.test(userRole) ? 'n' : ''} ${userRole.toLowerCase()}` : 'a member'}${organizationName ? ` in ${organizationName}` : ''}. An admin can change your role on the Team page.`} flush>
+          <ul className="divide-y divide-app-line">
+            {capabilities.map(([key, title, desc]) => {
+              const ok = can(userRole, key)
               return (
-                <div key={cap.key} className="p-3.5 flex items-center justify-between gap-4 hover:bg-zinc-50/60 dark:hover:bg-zinc-900/40 transition-colors">
-                  <div className="space-y-0.5">
-                    <div className="text-[13px] font-semibold text-zinc-900 dark:text-zinc-100">
-                      {cap.title}
-                    </div>
-                    <div className="text-[11.5px] text-zinc-500 dark:text-zinc-400">
-                      {cap.desc}
-                    </div>
+                <li key={key} className="px-5 py-3.5 flex items-center justify-between gap-4">
+                  <div>
+                    <div className={cx('text-[14px] font-medium', ok ? 'text-app-fg' : 'text-app-muted')}>{title}</div>
+                    <div className="text-[13px] text-app-muted">{desc}</div>
                   </div>
-
-                  <div className="shrink-0">
-                    {hasPermission ? (
-                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[4px] bg-emerald-50 dark:bg-emerald-950/40 text-[#2E8B57] dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800 font-mono text-[11px] font-medium">
-                        <Check className="w-3.5 h-3.5" />
-                        <span>Granted</span>
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[4px] bg-zinc-100 dark:bg-zinc-800 text-zinc-400 border border-zinc-200 dark:border-zinc-700 font-mono text-[11px]">
-                        Restricted
-                      </span>
-                    )}
-                  </div>
-                </div>
+                  <Badge tone={ok ? 'ok' : 'neutral'}>{ok ? 'Allowed' : 'Not allowed'}</Badge>
+                </li>
               )
             })}
-          </div>
-        </div>
+          </ul>
+        </Panel>
       )}
 
-      {/* 7. Tab 4: Preferences */}
       {activeTab === 'preferences' && (
-        <div className="bg-white dark:bg-[#0D1219] border border-zinc-200 dark:border-zinc-800 rounded-[8px] p-4 sm:p-6 shadow-xs space-y-6">
-          <div>
-            <h3 className="text-[16px] font-bold text-zinc-900 dark:text-white">
-              Interface &amp; Notification Preferences
-            </h3>
-            <p className="text-[12.5px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-              Customize your workstation theme and personal notification alerts.
-            </p>
-          </div>
-
-          <div className="space-y-4 max-w-[560px]">
-            {/* Theme Toggle */}
-            <div className="flex items-center justify-between p-3.5 rounded-[6px] bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
+        <div className="space-y-6">
+          <Panel title="Appearance">
+            <div className="flex items-center justify-between gap-4">
               <div>
-                <div className="text-[13px] font-semibold text-zinc-900 dark:text-white">Appearance Theme</div>
-                <div className="text-[11.5px] text-zinc-500 dark:text-zinc-400">Current mode: {isDark ? 'Dark Mode' : 'Light Mode'}</div>
+                <div className="text-[14px] font-medium text-app-fg">Theme</div>
+                <div className="text-[13px] text-app-muted">{isDark ? 'Dark' : 'Light'}. Saved in this browser.</div>
               </div>
-
-              <button
-                type="button"
-                onClick={toggleTheme}
-                className="h-[32px] px-3 rounded-[5px] bg-white dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 text-[12px] font-medium hover:bg-zinc-50 dark:hover:bg-zinc-700 transition-colors cursor-pointer"
-              >
-                Switch to {isDark ? 'Light' : 'Dark'}
-              </button>
+              <Button icon={isDark ? Sun : Moon} onClick={toggleTheme}>
+                Use {isDark ? 'light' : 'dark'}
+              </Button>
             </div>
+          </Panel>
 
-            {/* Email notification preferences */}
-            <div className="space-y-3 pt-2">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h4 className="text-[13px] font-bold text-zinc-800 dark:text-zinc-200">Email Alerts</h4>
-                  <p className="text-[11.5px] text-zinc-500 dark:text-zinc-400">
-                    Real-time automated incident and release updates sent to <span className="font-mono text-zinc-700 dark:text-zinc-300">{user?.email}</span>.
-                  </p>
-                </div>
-                {isUpdatingAlerts && (
-                  <div className="flex items-center gap-1.5 text-[11px] font-mono text-[#005459] dark:text-teal-400">
-                    <Loader2 className="w-3 h-3 animate-spin" />
-                    <span>Saving...</span>
-                  </div>
-                )}
-              </div>
-
-              <label className="flex items-center justify-between p-3.5 rounded-[6px] border border-zinc-200 dark:border-zinc-800 cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-900/50 transition-colors">
-                <div>
-                  <div className="text-[13px] font-semibold text-zinc-800 dark:text-zinc-200">
-                    Notify me on deployment failures
-                  </div>
-                  <div className="text-[11.5px] text-zinc-500 dark:text-zinc-400">
-                    Instant alerts whenever a health check fails, a script errors, or a deployment halts.
-                  </div>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={notifyFailures}
-                  disabled={isUpdatingAlerts}
-                  onChange={(e) => handleToggleAlert('failures', e.target.checked)}
-                  className="w-4 h-4 rounded text-[#005459] focus:ring-[#005459] cursor-pointer"
-                />
-              </label>
-
-              <label className="flex items-center justify-between p-3.5 rounded-[6px] border border-zinc-200 dark:border-zinc-800 cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-900/50 transition-colors">
-                <div>
-                  <div className="text-[13px] font-semibold text-zinc-800 dark:text-zinc-200">
-                    Notify me on successful production releases
-                  </div>
-                  <div className="text-[11.5px] text-zinc-500 dark:text-zinc-400">
-                    Delivery receipts with target host, git commit sha, and execution elapsed time.
-                  </div>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={notifyDeploys}
-                  disabled={isUpdatingAlerts}
-                  onChange={(e) => handleToggleAlert('deploys', e.target.checked)}
-                  className="w-4 h-4 rounded text-[#005459] focus:ring-[#005459] cursor-pointer"
-                />
-              </label>
-
-              <label className="flex items-center justify-between p-3.5 rounded-[6px] border border-zinc-200 dark:border-zinc-800 cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-900/50 transition-colors">
-                <div>
-                  <div className="text-[13px] font-semibold text-zinc-800 dark:text-zinc-200">
-                    Notify me when new colleagues join workspace
-                  </div>
-                  <div className="text-[11.5px] text-zinc-500 dark:text-zinc-400">
-                    Notification when a team member accepts an invitation and joins your workspace.
-                  </div>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={notifyTeam}
-                  disabled={isUpdatingAlerts}
-                  onChange={(e) => handleToggleAlert('team', e.target.checked)}
-                  className="w-4 h-4 rounded text-[#005459] focus:ring-[#005459] cursor-pointer"
-                />
-              </label>
-            </div>
-
-
-          </div>
+          <Panel title="Email alerts" description={`Sent to ${user?.email ?? 'you'}, for deploys in this workspace.`} bodyClassName="p-5 space-y-5">
+            <Toggle
+              label="When a deploy fails"
+              description="With the project, target and commit, so you can open the log."
+              checked={notifyFailures}
+              onChange={(v) => handleToggleAlert('notifyDeployFailures', v)}
+              disabled={isUpdatingAlerts}
+            />
+            <Toggle
+              label="When a deploy succeeds"
+              description="For every successful deploy, on any target."
+              checked={notifyDeploys}
+              onChange={(v) => handleToggleAlert('notifyDeploySuccess', v)}
+              disabled={isUpdatingAlerts}
+            />
+          </Panel>
         </div>
       )}
     </div>

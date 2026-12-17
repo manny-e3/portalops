@@ -1,14 +1,12 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import {
   FolderGit2,
   GitBranch,
-  KeyRound,
   Copy,
   Check,
   CheckCircle2,
   ArrowLeft,
-  RotateCcw,
   Rocket,
   Loader2,
   AlertCircle,
@@ -18,7 +16,8 @@ import {
   FileCode2,
   Zap,
   Info,
-  Globe
+  Globe,
+  Lock
 } from 'lucide-react'
 import { api } from '../services/api'
 import { GitHubRepoPicker } from '../components/GitHubRepoPicker'
@@ -28,7 +27,7 @@ export const FRAMEWORKS = [
     id: 'node',
     name: 'Node.js / PM2 (Next.js / Express / NestJS)',
     badge: 'PM2 / Node 20+',
-    badgeColor: 'bg-[#EAF5EE] text-[#2E8B57] border-[#B8E0C5]',
+    badgeColor: 'bg-app-ok-soft text-app-ok border-app-ok/40',
     description: 'Auto-generates npm ci, build, and zero-downtime PM2 reload for API or SSR microservices.',
     recipe: 'npm ci && npm run build && (pm2 restart ecosystem.config.js || pm2 reload app || pm2 start dist/main.js --name app)',
     icon: Terminal,
@@ -37,7 +36,7 @@ export const FRAMEWORKS = [
     id: 'laravel',
     name: 'PHP / Laravel',
     badge: 'Artisan / PHP-FPM',
-    badgeColor: 'bg-[#FAF0E6] text-[#A0522D] border-[#F5DEB3]',
+    badgeColor: 'bg-app-warn-soft text-app-warn border-app-warn/40',
     description: 'Automates Composer dependencies, database migrations, artisan route/config cache, and PHP-FPM reload.',
     recipe: 'composer install --no-dev --prefer-dist --optimize-autoloader && php artisan migrate --force && php artisan config:cache && php artisan route:cache && (systemctl reload php8.2-fpm || systemctl reload php-fpm || true)',
     icon: Layers,
@@ -46,7 +45,7 @@ export const FRAMEWORKS = [
     id: 'react',
     name: 'Static / SPA (React / Vue / Vite)',
     badge: 'Vite / Nginx',
-    badgeColor: 'bg-[#E2F0FD] text-[#005459] border-[#BEDDF7]',
+    badgeColor: 'bg-app-info-soft text-app-accent-text border-app-info/40',
     description: 'Builds optimized client production bundle and atomically rsyncs assets to the server web root.',
     recipe: 'npm ci && npm run build && rsync -av --delete dist/ /var/www/html/',
     icon: Atom,
@@ -55,7 +54,7 @@ export const FRAMEWORKS = [
     id: 'custom',
     name: 'Custom / Static',
     badge: 'Universal',
-    badgeColor: 'bg-[#F4F6F5] text-[#565f6b] border-[#CDD4D0]',
+    badgeColor: 'bg-app-raised text-app-muted border-app-line-strong',
     description: 'Generic HTML/CSS or custom script deployment with full lifecycle hook freedom.',
     recipe: '# Add custom deployment commands here\necho "Deploying application..."',
     icon: FileCode2,
@@ -73,56 +72,21 @@ export function CreateProjectView() {
   const [defaultBranch, setDefaultBranch] = useState('main')
   const [repoUrl, setRepoUrl] = useState('')
   const [projectUrl, setProjectUrl] = useState('')
-  const [copiedKey, setCopiedKey] = useState(false)
+  // Private repository: a deploy key made for the project, or the person's own private key.
+  const [isPrivate, setIsPrivate] = useState(false)
+  const [keyMode, setKeyMode] = useState('generate')
+  const [ownKey, setOwnKey] = useState('')
   const [copiedRepo, setCopiedRepo] = useState(false)
-  const [isTestingRepo, setIsTestingRepo] = useState(false)
-  const [isRepoVerified, setIsRepoVerified] = useState(false)
-  const [deployPublicKey, setDeployPublicKey] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState(null)
   const [nameError, setNameError] = useState(null)
   const [repoError, setRepoError] = useState(null)
 
-  // Fetch deploy key from backend
-  useEffect(() => {
-    const loadKey = async () => {
-      try {
-        const keyData = await api('/settings/deploy-key')
-        if (keyData?.publicKey) {
-          setDeployPublicKey(keyData.publicKey)
-        }
-      } catch {
-        // Deploy key endpoint may not exist yet
-      }
-    }
-    loadKey()
-  }, [])
-
   const handleCopy = (text, type) => {
     navigator.clipboard?.writeText(text)
-    if (type === 'key') {
-      setCopiedKey(true)
-      setTimeout(() => setCopiedKey(false), 2000)
-    } else if (type === 'repo') {
+    if (type === 'repo') {
       setCopiedRepo(true)
       setTimeout(() => setCopiedRepo(false), 2000)
-    }
-  }
-
-  const handleTestRepo = async () => {
-    if (!repoUrl) return
-    setIsTestingRepo(true)
-    setIsRepoVerified(false)
-    try {
-      const res = await api('/projects/test-repo', {
-        method: 'POST',
-        body: { repoUrl },
-      })
-      setIsRepoVerified(res?.accessible === true)
-    } catch {
-      setIsRepoVerified(false)
-    } finally {
-      setIsTestingRepo(false)
     }
   }
 
@@ -141,8 +105,13 @@ export function CreateProjectView() {
       hasError = true
     }
 
+    if (isPrivate && keyMode === 'paste' && !/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(ownKey)) {
+      setSubmitError('Paste the whole private key, from -----BEGIN … PRIVATE KEY----- to the END line, or let PortalOps generate one.')
+      hasError = true
+    }
+
     if (hasError) {
-      setSubmitError('Please fill in the required fields highlighted in red below.')
+      setSubmitError((prev) => prev || 'Please fill in the required fields highlighted in red below.')
       return
     }
 
@@ -181,7 +150,22 @@ export function CreateProjectView() {
         }
       }
 
-      navigate(`/projects/${res?.id || ''}`, { state: { framework: selectedFramework } })
+      // The key is set once the project exists. If that fails, the project is still made and the
+      // Settings tab offers the key again.
+      let deployKeyAdded = false
+      if (isPrivate && res?.id) {
+        try {
+          await api(`/projects/${res.id}/deploy-key`, {
+            method: 'PUT',
+            body: keyMode === 'paste' ? { privateKey: ownKey } : { generate: true },
+          })
+          deployKeyAdded = true
+        } catch (keyErr) {
+          console.warn('Deploy key not saved:', keyErr.message)
+        }
+      }
+
+      navigate(`/projects/${res?.id || ''}`, { state: { framework: selectedFramework, deployKeyAdded: deployKeyAdded || isPrivate } })
     } catch (err) {
       console.error('Project creation failed:', err)
       const isDuplicateName =
@@ -216,20 +200,20 @@ export function CreateProjectView() {
     <div className="space-y-6 max-w-[1240px] mx-auto pb-20">
       {/* Top Header & Breadcrumb */}
       <div>
-        <div className="flex items-center gap-1.5 text-[11px] font-mono text-[#565f6b]">
-          <Link to="/projects" className="hover:text-[#101d26] transition-colors">
+        <div className="flex items-center gap-1.5 text-[11px] font-mono text-app-muted">
+          <Link to="/projects" className="hover:text-app-fg transition-colors">
             Projects
           </Link>
           <span>/</span>
-          <span className="text-[#101d26] font-medium">New project</span>
+          <span className="text-app-fg font-medium">New project</span>
         </div>
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mt-2">
           <div>
-            <h1 className="text-[26px] font-bold text-[#101d26] tracking-tight">
+            <h1 className="text-[26px] font-bold text-app-fg tracking-tight">
               Create new project
             </h1>
-            <p className="text-[13px] text-[#565f6b] mt-1">
+            <p className="text-[13px] text-app-muted mt-1">
               Configure code source, automated build hooks, remote SSH execution, and encrypted secrets.
             </p>
           </div>
@@ -238,7 +222,7 @@ export function CreateProjectView() {
             <button
               type="button"
               onClick={() => navigate('/projects')}
-              className="flex-1 sm:flex-initial justify-center h-[34px] px-3.5 rounded-[6px] bg-[#FFFFFF] border border-[#CDD4D0] hover:bg-[#F4F6F5] text-[#101d26] text-[12px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="flex-1 sm:flex-initial justify-center h-[34px] px-3.5 rounded-[6px] bg-app-surface border border-app-line-strong hover:bg-app-raised text-app-fg text-[12px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Cancel</span>
@@ -247,12 +231,12 @@ export function CreateProjectView() {
               type="button"
               onClick={handleCreateProject}
               disabled={isSubmitting}
-              className="flex-1 sm:flex-initial justify-center h-[34px] px-4 rounded-[6px] bg-[#005459] hover:bg-[#0B5459] active:bg-[#083F43] text-white text-[12px] font-medium flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer disabled:opacity-50"
+              className="flex-1 sm:flex-initial justify-center h-[34px] px-4 rounded-[6px] bg-app-accent hover:bg-app-accent active:bg-app-accent-hover text-app-accent-fg text-[12px] font-medium flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer disabled:opacity-50"
             >
               {isSubmitting ? (
                 <>
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>Provisioning...</span>
+                  <span>Creating...</span>
                 </>
               ) : (
                 <>
@@ -269,26 +253,26 @@ export function CreateProjectView() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Column: Project Form (8 cols) */}
         <div className="lg:col-span-8 space-y-6">
-          <div className="bg-[#FFFFFF] border border-[#CDD4D0] rounded-[8px] overflow-hidden shadow-xs">
-            <div className="px-4 sm:px-6 py-4 border-b border-[#E2E7E4] flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#FAFBFB]">
+          <div className="bg-app-surface border border-app-line-strong rounded-[8px] overflow-hidden shadow-xs">
+            <div className="px-4 sm:px-6 py-4 border-b border-app-line flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-app-surface">
               <div className="flex items-center gap-3">
-                <div className="w-7 h-7 rounded-[5px] bg-[#E2F0FD] text-[#005459] flex items-center justify-center shrink-0">
+                <div className="w-7 h-7 rounded-[5px] bg-app-info-soft text-app-accent-text flex items-center justify-center shrink-0">
                   <FolderGit2 className="w-4 h-4" />
                 </div>
                 <div>
-                  <h2 className="font-semibold text-[14px] text-[#101d26]">
+                  <h2 className="font-semibold text-[14px] text-app-fg">
                     Application Architecture &amp; Source Repository
                   </h2>
-                  <p className="text-[12px] text-[#565f6b] mt-0.5">
+                  <p className="text-[12px] text-app-muted mt-0.5">
                     Select your target runtime stack and provide git credentials for automated pulls.
                   </p>
                 </div>
               </div>
               <span
                 className={`self-start sm:self-auto px-2 py-0.5 rounded-[4px] font-mono text-[10px] font-semibold border ${isFormValid
-                    ? 'bg-[#EAF5EE] text-[#2E8B57] border-[#B8E0C5]'
-                    : 'bg-[#F4F6F5] text-[#565f6b] border-[#CDD4D0]'
-                  }`}
+ ? 'bg-app-ok-soft text-app-ok border-app-ok/40'
+ : 'bg-app-raised text-app-muted border-app-line-strong'
+ }`}
               >
                 {isFormValid ? '✓ READY' : 'PROJECT SETUP'}
               </span>
@@ -297,8 +281,8 @@ export function CreateProjectView() {
             <div className="p-4 sm:p-6 space-y-6">
               {/* Top Submit Error Banner */}
               {submitError && (
-                <div className="p-3.5 rounded-[6px] bg-[#FAEBE9] border border-[#F1B5AC] text-[#C2412D] text-[13px] flex items-center gap-2 animate-in fade-in">
-                  <AlertCircle className="w-4 h-4 shrink-0 text-[#C2412D]" />
+                <div className="p-3.5 rounded-[6px] bg-app-err-soft border border-app-err/40 text-app-err text-[13px] flex items-center gap-2 animate-in fade-in">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-app-err" />
                   <span className="font-medium">{submitError}</span>
                 </div>
               )}
@@ -306,10 +290,10 @@ export function CreateProjectView() {
               {/* Framework Selector */}
               <div>
                 <div className="flex items-center justify-between mb-2">
-                  <label className="text-[11px] font-mono uppercase font-semibold text-[#565f6b]">
-                    APPLICATION FRAMEWORK <span className="text-[#C2412D]">*</span>
+                  <label className="text-[11px] font-mono uppercase font-semibold text-app-muted">
+                    APPLICATION FRAMEWORK <span className="text-app-err">*</span>
                   </label>
-                  <span className="text-[11px] text-[#565f6b]">
+                  <span className="text-[11px] text-app-muted">
                     Loads build scripts and recommended environment keys
                   </span>
                 </div>
@@ -323,14 +307,14 @@ export function CreateProjectView() {
                         type="button"
                         onClick={() => setSelectedFramework(fw.id)}
                         className={`text-left p-3 rounded-[8px] border transition-all cursor-pointer relative ${isSelected
-                            ? 'border-[#005459] bg-[#F0F8F8] ring-2 ring-[#005459]/20 shadow-xs'
-                            : 'border-[#CDD4D0] bg-[#FFFFFF] hover:border-[#8F9CA7] hover:bg-[#FAFBFB]'
-                          }`}
+ ? 'border-app-accent bg-app-accent-soft ring-2 ring-app-accent/20 shadow-xs'
+ : 'border-app-line-strong bg-app-surface hover:border-app-line-strong hover:bg-app-surface'
+ }`}
                       >
                         <div className="flex items-center justify-between mb-2">
                           <div
-                            className={`w-7 h-7 rounded-[6px] flex items-center justify-center ${isSelected ? 'bg-[#005459] text-white' : 'bg-[#F4F6F5] text-[#565f6b]'
-                              }`}
+                            className={`w-7 h-7 rounded-[6px] flex items-center justify-center ${isSelected ? 'bg-app-accent text-app-accent-fg': 'bg-app-raised text-app-muted'
+ }`}
                           >
                             <IconComponent className="w-4 h-4" />
                           </div>
@@ -340,10 +324,10 @@ export function CreateProjectView() {
                             {fw.badge}
                           </span>
                         </div>
-                        <div className="font-semibold text-[13px] text-[#101d26]">
+                        <div className="font-semibold text-[13px] text-app-fg">
                           {fw.name}
                         </div>
-                        <p className="text-[11px] text-[#565f6b] mt-1 line-clamp-2 leading-relaxed">
+                        <p className="text-[11px] text-app-muted mt-1 line-clamp-2 leading-relaxed">
                           {fw.description}
                         </p>
                       </button>
@@ -353,22 +337,22 @@ export function CreateProjectView() {
 
                 {/* 1-Click Stack Recipe Preview */}
                 {selectedFw?.recipe && (
-                  <div className="mt-3.5 p-3.5 rounded-[8px] border border-[#B8E0C5] bg-[#EAF5EE]/60 space-y-2 animate-in fade-in duration-150">
+                  <div className="mt-3.5 p-3.5 rounded-[8px] border border-app-ok/40 bg-app-ok-soft space-y-2 animate-in fade-in duration-150">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
-                        <Zap className="w-4 h-4 text-[#2E8B57]" />
-                        <span className="text-[12px] font-bold text-[#101d26]">
+                        <Zap className="w-4 h-4 text-app-ok" />
+                        <span className="text-[12px] font-bold text-app-fg">
                           1-Click Stack Recipe: {selectedFw.name}
                         </span>
                       </div>
-                      <span className="text-[10px] font-mono text-[#2E8B57] font-semibold bg-white px-2 py-0.5 rounded border border-[#B8E0C5]">
+                      <span className="text-[10px] font-mono text-app-ok font-semibold bg-app-surface px-2 py-0.5 rounded border border-app-ok/40">
                         AUTO-GENERATED RECIPE
                       </span>
                     </div>
-                    <div className="p-2.5 rounded-[6px] bg-[#061014] text-[#00DF8F] font-mono text-[11px] overflow-x-auto whitespace-pre-wrap break-all border border-white/5">
+                    <div className="p-2.5 rounded-[6px] bg-app-code text-app-accent-text font-mono text-[11px] overflow-x-auto whitespace-pre-wrap break-all border border-white/10">
                       {selectedFw.recipe}
                     </div>
-                    <p className="text-[11px] text-[#565f6b]">
+                    <p className="text-[11px] text-app-muted">
                       This recipe will be automatically applied when you create deployment targets for this project.
                     </p>
                   </div>
@@ -385,7 +369,6 @@ export function CreateProjectView() {
                   setNameError(null)
                   setRepoError(null)
                   setSubmitError(null)
-                  setIsRepoVerified(false)
                 }}
               />
 
@@ -393,11 +376,11 @@ export function CreateProjectView() {
               <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
                 <div className="md:col-span-8">
                   <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-[12px] font-medium text-[#101d26]">
-                      Project Name <span className="text-[#C2412D]">*</span>
+                    <label className="text-[12px] font-medium text-app-fg">
+                      Project Name <span className="text-app-err">*</span>
                     </label>
                     {projectName && (
-                      <span className="text-[10px] font-mono text-[#565f6b]">
+                      <span className="text-[10px] font-mono text-app-muted">
                         slug: {projectName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}
                       </span>
                     )}
@@ -411,15 +394,15 @@ export function CreateProjectView() {
                       setSubmitError(null)
                     }}
                     placeholder="e.g. travaiq-react-frontend"
-                    className={`w-full h-[36px] px-3 bg-[#FFFFFF] border rounded-[6px] text-[13px] text-[#101d26] outline-none transition-colors ${
-                      nameError
-                        ? 'border-[#C2412D] focus:border-[#C2412D] focus:ring-1 focus:ring-[#C2412D]'
-                        : 'border-[#CDD4D0] focus:border-[#005459] focus:ring-1 focus:ring-[#005459]'
-                    }`}
+                    className={`w-full h-[36px] px-3 bg-app-surface border rounded-[6px] text-[13px] text-app-fg outline-none transition-colors ${
+ nameError
+ ? 'border-app-err focus:border-app-err focus:ring-1 focus:ring-app-err'
+ : 'border-app-line-strong focus:border-app-accent focus:ring-1 focus:ring-app-accent'
+ }`}
                     required
                   />
                   {nameError && (
-                    <p className="text-[11px] text-[#C2412D] mt-1 flex items-center gap-1 font-medium">
+                    <p className="text-[11px] text-app-err mt-1 flex items-center gap-1 font-medium">
                       <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                       <span>{nameError}</span>
                     </p>
@@ -427,20 +410,20 @@ export function CreateProjectView() {
                 </div>
                 <div className="md:col-span-4">
                   <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-[12px] font-medium text-[#101d26]">
+                    <label className="text-[12px] font-medium text-app-fg">
                       Default Git Branch
                     </label>
-                    <span className="px-1.5 py-0.5 rounded-[3px] bg-[#F4F6F5] text-[10px] font-mono text-[#565f6b] border border-[#E2E7E4]">
+                    <span className="px-1.5 py-0.5 rounded-[3px] bg-app-raised text-[10px] font-mono text-app-muted border border-app-line">
                       HEAD
                     </span>
                   </div>
                   <div className="relative">
-                    <GitBranch className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#565f6b]" />
+                    <GitBranch className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-app-muted" />
                     <input
                       type="text"
                       value={defaultBranch}
                       onChange={(e) => setDefaultBranch(e.target.value)}
-                      className="w-full h-[36px] pl-8 pr-3 bg-[#FFFFFF] border border-[#CDD4D0] rounded-[6px] text-[13px] font-mono text-[#101d26] outline-none focus:border-[#005459] focus:ring-1 focus:ring-[#005459]"
+                      className="w-full h-[36px] pl-8 pr-3 bg-app-surface border border-app-line-strong rounded-[6px] text-[13px] font-mono text-app-fg outline-none focus:border-app-accent focus:ring-1 focus:ring-app-accent"
                     />
                   </div>
                 </div>
@@ -449,8 +432,8 @@ export function CreateProjectView() {
               {/* Repository URL */}
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-[12px] font-medium text-[#101d26]">
-                    Git Repository URL <span className="text-[#C2412D]">*</span>
+                  <label className="text-[12px] font-medium text-app-fg">
+                    Git Repository URL <span className="text-app-err">*</span>
                   </label>
                   <button
                     type="button"
@@ -459,14 +442,14 @@ export function CreateProjectView() {
                       setRepoError(null)
                       setSubmitError(null)
                     }}
-                    className="text-[11px] text-[#005459] hover:underline font-mono cursor-pointer"
+                    className="text-[11px] text-app-accent-text hover:underline font-mono cursor-pointer"
                   >
                     Use sample repository
                   </button>
                 </div>
                 <div className="flex items-center gap-2">
                   <div className="relative flex-1">
-                    <FolderGit2 className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#565f6b]" />
+                    <FolderGit2 className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-app-muted" />
                     <input
                       type="text"
                       value={repoUrl}
@@ -474,103 +457,101 @@ export function CreateProjectView() {
                         setRepoUrl(e.target.value)
                         setRepoError(null)
                         setSubmitError(null)
-                        setIsRepoVerified(false)
                       }}
                       placeholder="git@github.com:organization/project.git or https://github.com/..."
-                      className={`w-full h-[36px] pl-8 pr-3 bg-[#FFFFFF] border rounded-[6px] text-[13px] font-mono text-[#101d26] outline-none transition-colors ${
-                        repoError
-                          ? 'border-[#C2412D] focus:border-[#C2412D] focus:ring-1 focus:ring-[#C2412D]'
-                          : 'border-[#CDD4D0] focus:border-[#005459] focus:ring-1 focus:ring-[#005459]'
-                      }`}
+                      className={`w-full h-[36px] pl-8 pr-3 bg-app-surface border rounded-[6px] text-[13px] font-mono text-app-fg outline-none transition-colors ${
+ repoError
+ ? 'border-app-err focus:border-app-err focus:ring-1 focus:ring-app-err'
+ : 'border-app-line-strong focus:border-app-accent focus:ring-1 focus:ring-app-accent'
+ }`}
                     />
                   </div>
                   <button
                     type="button"
                     onClick={() => handleCopy(repoUrl, 'repo')}
                     disabled={!repoUrl}
-                    className="h-[36px] px-3 rounded-[6px] bg-[#FFFFFF] border border-[#CDD4D0] hover:bg-[#F4F6F5] text-[#101d26] text-[12px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                    className="h-[36px] px-3 rounded-[6px] bg-app-surface border border-app-line-strong hover:bg-app-raised text-app-fg text-[12px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
                   >
-                    {copiedRepo ? <Check className="w-3.5 h-3.5 text-[#2E8B57]" /> : <Copy className="w-3.5 h-3.5 text-[#565f6b]" />}
+                    {copiedRepo ? <Check className="w-3.5 h-3.5 text-app-ok" /> : <Copy className="w-3.5 h-3.5 text-app-muted" />}
                     <span>Copy</span>
                   </button>
                 </div>
                 {repoError && (
-                  <p className="text-[11px] text-[#C2412D] mt-1 flex items-center gap-1 font-medium">
+                  <p className="text-[11px] text-app-err mt-1 flex items-center gap-1 font-medium">
                     <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                     <span>{repoError}</span>
                   </p>
                 )}
               </div>
 
+              {/* Private repository: deploy key */}
+              <div className="rounded-[8px] border border-app-line p-3.5 space-y-3">
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <input type="checkbox" className="mt-0.5" checked={isPrivate} onChange={(e) => setIsPrivate(e.target.checked)} />
+                  <span>
+                    <span className="flex items-center gap-1.5 text-[12.5px] font-medium text-app-fg">
+                      <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                      This repository is private
+                    </span>
+                    <span className="block text-[11.5px] text-app-muted mt-0.5">
+                      Your servers fetch it with a deploy key over SSH. After creating the project you get the public key to add to GitHub or GitLab.
+                    </span>
+                  </span>
+                </label>
+                {isPrivate && (
+                  <div className="pl-6 space-y-2" role="radiogroup" aria-label="Deploy key">
+                    <label className="flex items-center gap-2 text-[12.5px] text-app-fg cursor-pointer">
+                      <input type="radio" name="keyMode" checked={keyMode === 'generate'} onChange={() => setKeyMode('generate')} />
+                      Generate a key for me (recommended)
+                    </label>
+                    <label className="flex items-center gap-2 text-[12.5px] text-app-fg cursor-pointer">
+                      <input type="radio" name="keyMode" checked={keyMode === 'paste'} onChange={() => setKeyMode('paste')} />
+                      Use my own private key
+                    </label>
+                    {keyMode === 'paste' && (
+                      <div>
+                        <textarea
+                          rows={5}
+                          spellCheck={false}
+                          autoComplete="off"
+                          value={ownKey}
+                          onChange={(e) => setOwnKey(e.target.value)}
+                          aria-label="Private key"
+                          placeholder={'-----BEGIN OPENSSH PRIVATE KEY-----\n…\n-----END OPENSSH PRIVATE KEY-----'}
+                          className="w-full px-3 py-2 bg-app-surface border border-app-line-strong rounded-[6px] text-[12px] font-mono text-app-fg outline-none focus:border-app-accent focus:ring-1 focus:ring-app-accent"
+                        />
+                        <p className="text-[11px] text-app-muted mt-1">No passphrase. Encrypted when saved and never shown again.</p>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
               {/* Project Public URL / Domain */}
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-[12px] font-medium text-[#101d26]">
+                  <label className="text-[12px] font-medium text-app-fg">
                     Project Public URL / Domain (Optional)
                   </label>
-                  <span className="text-[11px] text-[#565f6b]">
-                    Default address checked by post-deploy reachability probes
+                  <span className="text-[11px] text-app-muted">
+                    Saved in this browser, used for the Open site link
                   </span>
                 </div>
                 <div className="relative">
-                  <Globe className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#565f6b]" />
+                  <Globe className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-app-muted" />
                   <input
                     type="url"
                     value={projectUrl}
                     onChange={(e) => setProjectUrl(e.target.value)}
                     placeholder="e.g. https://myproject.com or http://localhost/kensite"
-                    className="w-full h-[36px] pl-8 pr-3 bg-[#FFFFFF] border border-[#CDD4D0] rounded-[6px] text-[13px] font-mono text-[#101d26] outline-none focus:border-[#005459] focus:ring-1 focus:ring-[#005459]"
+                    className="w-full h-[36px] pl-8 pr-3 bg-app-surface border border-app-line-strong rounded-[6px] text-[13px] font-mono text-app-fg outline-none focus:border-app-accent focus:ring-1 focus:ring-app-accent"
                   />
                 </div>
               </div>
 
-              {/* Git Verification Status Banner */}
-              {isRepoVerified && (
-                <div className="p-3 rounded-[6px] bg-[#EAF5EE] border border-[#B8E0C5] text-[#2E8B57] text-[12px] flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 shrink-0 text-[#2E8B57]" />
-                  <span>Access verified successfully! Repository is reachable on branch <strong>{defaultBranch || 'main'}</strong>.</span>
-                </div>
-              )}
-
-              {/* Public Deploy Key Card */}
-              {deployPublicKey ? (
-                <div className="p-4 rounded-[6px] bg-[#F0F8F8] border border-[#BEDDF7] space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2 text-[#005459] font-medium text-[12px]">
-                      <KeyRound className="w-4 h-4" />
-                      <span>Cluster Public SSH Deploy Key (Read-Only)</span>
-                    </div>
-                    <span className="px-1.5 py-0.5 rounded bg-[#FFFFFF] border border-[#BEDDF7] font-mono text-[10px] text-[#005459]">
-                      ED25519
-                    </span>
-                  </div>
-                  <p className="text-[12px] text-[#565f6b]">
-                    Add this public key to your repository's <strong>Settings → Deploy Keys</strong> with read-only access so PortalOps can pull code:
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <div className="flex-1 p-2 rounded-[4px] bg-[#FFFFFF] border border-[#BEDDF7] font-mono text-[11px] text-[#101d26] break-all select-all">
-                      {deployPublicKey}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleCopy(deployPublicKey, 'key')}
-                      className="h-[32px] px-3 rounded-[4px] bg-[#005459] hover:bg-[#0B5459] text-white text-[11px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
-                    >
-                      {copiedKey ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                      <span>Copy Key</span>
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="p-3.5 rounded-[6px] bg-[#F4F6F5] border border-[#CDD4D0] flex items-center gap-3 text-[12px] text-[#565f6b]">
-                  <KeyRound className="w-4 h-4 text-[#565f6b] shrink-0" />
-                  <span>SSH deploy key not detected. PortalOps will use system default authentication or token credentials.</span>
-                </div>
-              )}
-
               {/* Error Banner if any */}
               {submitError && (
-                <div className="p-3.5 rounded-[6px] bg-[#FAEBE9] border border-[#F1B5AC] text-[#BA1A1A] text-[13px] flex items-center gap-2">
+                <div className="p-3.5 rounded-[6px] bg-app-err-soft border border-app-err/40 text-app-err text-[13px] flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   <span>{submitError}</span>
                 </div>
@@ -578,11 +559,11 @@ export function CreateProjectView() {
             </div>
 
             {/* Form Footer */}
-            <div className="px-4 sm:px-6 py-4 bg-[#FAFBFB] border-t border-[#E2E7E4] flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-3">
+            <div className="px-4 sm:px-6 py-4 bg-app-surface border-t border-app-line flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-3">
               <button
                 type="button"
                 onClick={() => navigate('/projects')}
-                className="justify-center h-[36px] px-3.5 rounded-[6px] bg-[#FFFFFF] border border-[#CDD4D0] hover:bg-[#F4F6F5] text-[#101d26] text-[12px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="justify-center h-[36px] px-3.5 rounded-[6px] bg-app-surface border border-app-line-strong hover:bg-app-raised text-app-fg text-[12px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>Cancel</span>
@@ -591,7 +572,7 @@ export function CreateProjectView() {
                 type="button"
                 onClick={handleCreateProject}
                 disabled={isSubmitting}
-                className="justify-center h-[36px] px-5 rounded-[6px] bg-[#005459] hover:bg-[#0B5459] active:bg-[#083F43] text-white text-[12px] font-medium flex items-center gap-2 transition-colors shadow-xs cursor-pointer disabled:opacity-50"
+                className="justify-center h-[36px] px-5 rounded-[6px] bg-app-accent hover:bg-app-accent active:bg-app-accent-hover text-app-accent-fg text-[12px] font-medium flex items-center gap-2 transition-colors shadow-xs cursor-pointer disabled:opacity-50"
               >
                 {isSubmitting ? (
                   <>
@@ -612,13 +593,13 @@ export function CreateProjectView() {
         {/* Right Column: Sticky Project Blueprint & Readiness Checklist (4 cols) */}
         <div className="lg:col-span-4 space-y-4 lg:sticky lg:top-6">
           {/* Project Blueprint Card */}
-          <div className="bg-[#FFFFFF] border border-[#CDD4D0] rounded-[8px] p-5 shadow-xs space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-[#E2E7E4]">
+          <div className="bg-app-surface border border-app-line-strong rounded-[8px] p-5 shadow-xs space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-app-line">
               <div className="flex items-center gap-2">
-                <div className="w-6 h-6 rounded-[4px] bg-[#005459] text-white flex items-center justify-center">
+                <div className="w-6 h-6 rounded-[4px] bg-app-accent text-app-accent-fg flex items-center justify-center">
                   <FwIcon className="w-3.5 h-3.5" />
                 </div>
-                <h3 className="font-bold text-[13px] text-[#101d26]">
+                <h3 className="font-bold text-[13px] text-app-fg">
                   Project Blueprint
                 </h3>
               </div>
@@ -630,54 +611,54 @@ export function CreateProjectView() {
             {/* Spec details */}
             <div className="space-y-3 text-[12px]">
               <div>
-                <span className="text-[10px] font-mono uppercase text-[#565f6b] block">PROJECT NAME</span>
-                <span className="font-semibold text-[#101d26] break-all">{projectName || '—'}</span>
+                <span className="text-[10px] font-mono uppercase text-app-muted block">PROJECT NAME</span>
+                <span className="font-semibold text-app-fg break-all">{projectName || '—'}</span>
               </div>
 
               <div>
-                <span className="text-[10px] font-mono uppercase text-[#565f6b] block">SOURCE GIT REPO</span>
-                <span className="font-mono text-[11px] text-[#101d26] break-all block truncate">
+                <span className="text-[10px] font-mono uppercase text-app-muted block">SOURCE GIT REPO</span>
+                <span className="font-mono text-[11px] text-app-fg break-all block truncate">
                   {repoUrl || 'Not configured'}
                 </span>
               </div>
 
               <div>
-                <span className="text-[10px] font-mono uppercase text-[#565f6b] block">DEFAULT BRANCH</span>
-                <span className="font-mono text-[11px] text-[#005459]">
+                <span className="text-[10px] font-mono uppercase text-app-muted block">DEFAULT BRANCH</span>
+                <span className="font-mono text-[11px] text-app-accent-text">
                   {defaultBranch || 'main'}
                 </span>
               </div>
             </div>
 
             {/* Pipeline Readiness Checklist */}
-            <div className="pt-3 border-t border-[#E2E7E4] space-y-2">
-              <span className="text-[10px] font-mono uppercase text-[#565f6b] font-bold block">
+            <div className="pt-3 border-t border-app-line space-y-2">
+              <span className="text-[10px] font-mono uppercase text-app-muted font-bold block">
                 READINESS CHECKLIST
               </span>
               <ul className="space-y-1.5 text-[11px]">
                 <li className="flex items-center gap-2">
                   {projectName.trim() ? (
-                    <CheckCircle2 className="w-3.5 h-3.5 text-[#2E8B57]" />
+                    <CheckCircle2 className="w-3.5 h-3.5 text-app-ok" />
                   ) : (
-                    <div className="w-3.5 h-3.5 rounded-full border border-[#CDD4D0]" />
+                    <div className="w-3.5 h-3.5 rounded-full border border-app-line-strong" />
                   )}
-                  <span className={projectName.trim() ? 'text-[#101d26] font-medium' : 'text-[#8F9CA7]'}>
+                  <span className={projectName.trim() ? 'text-app-fg font-medium' : 'text-app-subtle'}>
                     Project name specified
                   </span>
                 </li>
                 <li className="flex items-center gap-2">
                   {repoUrl.trim() ? (
-                    <CheckCircle2 className="w-3.5 h-3.5 text-[#2E8B57]" />
+                    <CheckCircle2 className="w-3.5 h-3.5 text-app-ok" />
                   ) : (
-                    <div className="w-3.5 h-3.5 rounded-full border border-[#CDD4D0]" />
+                    <div className="w-3.5 h-3.5 rounded-full border border-app-line-strong" />
                   )}
-                  <span className={repoUrl.trim() ? 'text-[#101d26] font-medium' : 'text-[#8F9CA7]'}>
+                  <span className={repoUrl.trim() ? 'text-app-fg font-medium' : 'text-app-subtle'}>
                     Git repository URL provided
                   </span>
                 </li>
                 <li className="flex items-center gap-2">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-[#2E8B57]" />
-                  <span className="text-[#101d26] font-medium">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-app-ok" />
+                  <span className="text-app-fg font-medium">
                     Stack blueprint: {selectedFw.name}
                   </span>
                 </li>
@@ -689,7 +670,7 @@ export function CreateProjectView() {
               type="button"
               onClick={handleCreateProject}
               disabled={isSubmitting}
-              className="w-full h-[38px] rounded-[6px] bg-[#005459] hover:bg-[#0B5459] text-white text-[12px] font-medium flex items-center justify-center gap-1.5 transition-colors shadow-xs cursor-pointer disabled:opacity-50"
+              className="w-full h-[38px] rounded-[6px] bg-app-accent hover:bg-app-accent text-app-accent-fg text-[12px] font-medium flex items-center justify-center gap-1.5 transition-colors shadow-xs cursor-pointer disabled:opacity-50"
             >
               {isSubmitting ? (
                 <>
@@ -706,13 +687,13 @@ export function CreateProjectView() {
           </div>
 
           {/* Quick Info Box */}
-          <div className="p-4 rounded-[8px] bg-[#F4F6F5] border border-[#CDD4D0] text-[11px] text-[#565f6b] space-y-1.5">
-            <div className="flex items-center gap-1.5 text-[#101d26] font-medium">
-              <Info className="w-3.5 h-3.5 text-[#005459]" />
+          <div className="p-4 rounded-[8px] bg-app-raised border border-app-line-strong text-[11px] text-app-muted space-y-1.5">
+            <div className="flex items-center gap-1.5 text-app-fg font-medium">
+              <Info className="w-3.5 h-3.5 text-app-accent-text" />
               <span>Project Setup</span>
             </div>
             <p>
-              Once provisioned, PortalOps connects to your repository and prepares the pipeline. Destination servers and target directories can be configured on the project details page.
+              After you create the project, add a target on its page to choose the server and folder it deploys to.
             </p>
           </div>
         </div>

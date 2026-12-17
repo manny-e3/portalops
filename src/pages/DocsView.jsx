@@ -1,485 +1,442 @@
-import { useState } from 'react'
-import { Link } from 'react-router-dom'
-import {
-  BookOpen,
-  Terminal,
-  Server,
-  Shield,
-  Layers,
-  Cpu,
-  ArrowRight,
-  Check,
-  Copy,
-  CheckCircle2,
-  AlertTriangle,
-  RotateCcw,
-  Database,
-  Code2,
-  FolderTree,
-  ExternalLink,
-  ChevronRight,
-  Zap
-} from 'lucide-react'
-import { PublicNav } from '../components/PublicNav'
-import { PublicFooter } from '../components/PublicFooter'
+import { useEffect, useState } from 'react'
+import { Info } from 'lucide-react'
+import { SiteLayout } from '../components/site/SiteLayout'
+import { ButtonLink, Card, CheckList, Code, CodeWindow, Container, CtaBand, PageHero } from '../components/site/ui'
 
-export function DocsView() {
-  const [activeDocSection, setActiveDocSection] = useState('quickstart')
-  const [copiedSnippet, setCopiedSnippet] = useState(null)
+// Everything here describes what the API and the deploy engine do today
+// (api/utils/buildScript.js, api/jobs/deploy.job.js, api/services/*). Keep it in step.
 
-  const handleCopy = (text, id) => {
-    navigator.clipboard?.writeText(text)
-    setCopiedSnippet(id)
-    setTimeout(() => setCopiedSnippet(null), 2000)
-  }
+const TOC = [
+  ['quickstart', 'Quickstart'],
+  ['requirements', 'Server requirements'],
+  ['servers', 'Connecting a server'],
+  ['projects', 'Projects and targets'],
+  ['environment', 'Environment variables'],
+  ['deploys', 'What a deploy does'],
+  ['rollbacks', 'Rollbacks'],
+  ['guardrails', 'Guardrails'],
+  ['webhooks', 'GitHub & GitLab webhooks'],
+  ['api', 'API tokens & CI'],
+  ['notifications', 'Chat notifications'],
+  ['roles', 'Roles'],
+  ['settings', 'Workspace settings'],
+]
 
-  const docNavItems = [
-    { id: 'quickstart', label: '1. 5-Minute Quickstart', icon: Terminal },
-    { id: 'requirements', label: '2. Server & OS Requirements', icon: Server },
-    { id: 'agent-script', label: '3. Setup Script & Ed25519 Keys', icon: Shield },
-    { id: 'firewall', label: '4. Firewall & Port Rules', icon: Cpu },
-    { id: 'symlink-structure', label: '5. Atomic Symlink Architecture', icon: FolderTree },
-    { id: 'stacks', label: '6. Supported Application Stacks', icon: Layers },
-    { id: 'env-secrets', label: '7. Env Secrets & DB Migrations', icon: Database },
-    { id: 'troubleshooting', label: '8. Rollbacks & Troubleshooting', icon: RotateCcw }
-  ]
-
-  const scrollTo = (id) => {
-    setActiveDocSection(id)
-    const el = document.getElementById(id)
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    }
-  }
-
+function H2({ id, children }) {
   return (
-    <div className="min-h-screen font-sans flex flex-col relative overflow-x-clip bg-[#061014] text-white selection:bg-[#00DF8F] selection:text-zinc-950">
-      {/* Ambient Glows */}
-      <div
-        className="absolute top-0 left-0 w-[800px] h-[600px] pointer-events-none blur-[140px] -z-10 opacity-60"
-        style={{
-          background: 'radial-gradient(circle at 20% 30%, rgba(0, 84, 89, 0.35) 0%, rgba(6, 16, 20, 0.20) 50%, transparent 80%)'
-        }}
-      />
-      <div
-        className="absolute top-1/3 right-0 w-[800px] h-[600px] pointer-events-none blur-[150px] -z-10 opacity-40"
-        style={{
-          background: 'radial-gradient(circle at 80% 30%, rgba(0, 223, 143, 0.15) 0%, transparent 70%)'
-        }}
-      />
+    <h2 id={id} className="scroll-mt-24 text-[26px] font-semibold tracking-[-0.015em] text-white">
+      <a href={`#${id}`} className="hover:underline decoration-white/20 underline-offset-4">
+        {children}
+      </a>
+    </h2>
+  )
+}
 
-      {/* Global Navigation */}
-      <PublicNav />
+function H3({ children }) {
+  return <h3 className="mt-8 text-[17px] font-semibold text-white">{children}</h3>
+}
 
-      {/* Header Banner */}
-      <div className="border-b border-white/10 bg-[#081419]/80 backdrop-blur-md py-12 px-6 md:px-12">
-        <div className="max-w-[1240px] mx-auto flex flex-col md:flex-row md:items-center justify-between gap-6 text-left">
-          <div>
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs bg-white/5 border border-white/10 text-teal-300 mb-3">
-              <BookOpen className="w-3.5 h-3.5 text-[#00DF8F]" />
-              <span>PortalOps Documentation</span>
-              <span className="text-zinc-500">•</span>
-            </div>
-            <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-white">
-              Developer Quickstart &amp; Reference Guide
-            </h1>
-            <p className="mt-2 text-zinc-400 text-sm sm:text-base max-w-2xl leading-relaxed">
-              Step-by-step guides for connecting your own servers, running atomic zero-downtime releases, configuring Nginx reverse proxies, and securing production environments.
-            </p>
-          </div>
+function P({ children }) {
+  return <p className="mt-4 text-[15.5px] leading-[1.75] text-zinc-400">{children}</p>
+}
 
-          <div className="flex items-center gap-3">
-            <Link
-              to="/register"
-              className="h-10 px-5 rounded-lg bg-[#005459] hover:bg-[#004246] text-white text-xs font-semibold inline-flex items-center gap-2 transition-all shadow-md border border-teal-500/30"
-            >
-              <span>Create Free Account</span>
-              <ArrowRight className="w-3.5 h-3.5 text-[#00DF8F]" />
-            </Link>
-          </div>
-        </div>
+function Note({ children }) {
+  return (
+    <div className="mt-5 flex gap-3 rounded-xl border border-sky-400/20 bg-sky-400/[0.05] p-4 text-[14.5px] leading-relaxed text-zinc-300">
+      <Info className="w-4 h-4 mt-[3px] shrink-0 text-sky-300" aria-hidden="true" />
+      <div>
+        <span className="sr-only">Note: </span>
+        {children}
       </div>
-
-      {/* Main Documentation Body */}
-      <div className="max-w-[1240px] mx-auto w-full px-6 md:px-12 py-12 flex-1">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
-
-          {/* Left Sticky Sidebar Nav */}
-          <aside className="lg:col-span-3">
-            <div className="sticky top-20 lg:top-28 bg-[#081419] p-2.5 sm:p-3 rounded-2xl border border-white/10 text-left">
-              <div className="px-3 py-1.5 text-[11px] font-mono uppercase tracking-wider text-zinc-500 font-bold">
-                Table of Contents
-              </div>
-              <div className="flex lg:flex-col overflow-x-auto scrollbar-none gap-1 py-1">
-                {docNavItems.map((item) => {
-                  const Icon = item.icon
-                  const isActive = activeDocSection === item.id
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => scrollTo(item.id)}
-                      className={`whitespace-nowrap shrink-0 lg:w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium transition-all text-left cursor-pointer ${isActive
-                        ? 'bg-[#005459]/40 text-[#00DF8F] font-semibold border border-teal-500/30'
-                        : 'text-zinc-400 hover:text-white hover:bg-white/5'
-                        }`}
-                    >
-                      <Icon className="w-4 h-4 shrink-0" />
-                      <span>{item.label}</span>
-                    </button>
-                  )
-                })}
-              </div>
-
-              <div className="hidden lg:block pt-4 mt-3 border-t border-white/10 px-3 pb-1">
-                <Link
-                  to="/security"
-                  className="text-xs text-teal-300 hover:text-white flex items-center justify-between group"
-                >
-                  <span className="flex items-center gap-1.5">
-                    <Shield className="w-3.5 h-3.5 text-[#00DF8F]" />
-                    <span>Security Whitepaper</span>
-                  </span>
-                  <ChevronRight className="w-3.5 h-3.5 text-zinc-500 group-hover:text-white transition-transform group-hover:translate-x-0.5" />
-                </Link>
-              </div>
-            </div>
-          </aside>
-
-          {/* Right Content Area */}
-          <main className="lg:col-span-9 space-y-16 text-left">
-
-            {/* Section 1: Quickstart */}
-            <section id="quickstart" className="space-y-4 scroll-mt-28">
-              <div className="flex items-center gap-2 text-xs font-mono text-[#00DF8F] uppercase tracking-wider font-semibold">
-                <Terminal className="w-4 h-4" />
-                <span>Section 1</span>
-              </div>
-              <h2 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-                5-Minute Quickstart Guide
-              </h2>
-              <p className="text-sm text-zinc-300 leading-relaxed">
-                PortalOps is an out-of-band control plane. Production traffic goes straight to your VPS; PortalOps only connects over encrypted SSH to provision services, run tests, and perform zero-downtime symlink swaps.
-              </p>
-
-              <div className="space-y-4 pt-2">
-                <div className="p-5 rounded-2xl bg-[#081419] border border-white/10 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-white flex items-center gap-2">
-                      <span className="w-6 h-6 rounded-full bg-[#005459] text-[#00DF8F] flex items-center justify-center text-xs font-mono">1</span>
-                      <span>Spin up a clean VPS</span>
-                    </span>
-                    <span className="text-[11px] font-mono text-zinc-400">Hetzner / DO / AWS / Linode</span>
-                  </div>
-                  <p className="text-xs text-zinc-400 leading-relaxed">
-                    Provision an instance running <strong className="text-white">Ubuntu 24.04 LTS</strong> or <strong className="text-white">Debian 12</strong>. A $4/mo Hetzner server or a $6/mo DigitalOcean droplet can host multiple production apps.
-                  </p>
-                </div>
-
-                <div className="p-5 rounded-2xl bg-[#081419] border border-white/10 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-white flex items-center gap-2">
-                      <span className="w-6 h-6 rounded-full bg-[#005459] text-[#00DF8F] flex items-center justify-center text-xs font-mono">2</span>
-                      <span>Run the 1-Line Setup Script on your server</span>
-                    </span>
-                    <span className="text-[11px] font-mono text-[#00DF8F]">Zero Root Storage</span>
-                  </div>
-                  <p className="text-xs text-zinc-400 leading-relaxed">
-                    SSH into your server once as root, and execute the initialization script. It provisions an unprivileged <code className="text-teal-300 bg-white/5 px-1 py-0.5 rounded font-mono">portalops</code> system user, places a unique Ed25519 key, and installs base dependencies (git, curl, ufw).
-                  </p>
-
-                  <div className="relative mt-2 p-3.5 rounded-xl bg-[#040A0D] border border-white/10 font-mono text-xs text-teal-300 flex items-center justify-between">
-                    <span className="truncate pr-4">$ curl -fsSL https://portalops.online/setup.sh | bash</span>
-                    <button
-                      type="button"
-                      onClick={() => handleCopy('curl -fsSL https://portalops.online/setup.sh | bash', 'setup')}
-                      className="px-2.5 py-1 rounded bg-[#005459]/40 hover:bg-[#005459] text-white text-[11px] font-sans flex items-center gap-1.5 transition-colors shrink-0"
-                    >
-                      {copiedSnippet === 'setup' ? (
-                        <>
-                          <Check className="w-3.5 h-3.5 text-[#00DF8F]" />
-                          <span className="text-[#00DF8F]">Copied</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3.5 h-3.5" />
-                          <span>Copy</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="p-5 rounded-2xl bg-[#081419] border border-white/10 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-white flex items-center gap-2">
-                      <span className="w-6 h-6 rounded-full bg-[#005459] text-[#00DF8F] flex items-center justify-center text-xs font-mono">3</span>
-                      <span>Connect your Git repository &amp; push</span>
-                    </span>
-                    <span className="text-[11px] font-mono text-teal-300">&lt;1ms Atomic Swap</span>
-                  </div>
-                  <p className="text-xs text-zinc-400 leading-relaxed">
-                    Paste your repository URL (GitHub / GitLab / Bitbucket), specify your branch (<code className="text-teal-300 bg-white/5 px-1 py-0.5 rounded font-mono">main</code>), and choose your stack. Every subsequent <code className="text-teal-300 bg-white/5 px-1 py-0.5 rounded font-mono">git push</code> will trigger an isolated build and atomic swap.
-                  </p>
-                </div>
-              </div>
-            </section>
-
-            {/* Section 2: Requirements */}
-            <section id="requirements" className="space-y-4 scroll-mt-28">
-              <div className="flex items-center gap-2 text-xs font-mono text-[#00DF8F] uppercase tracking-wider font-semibold">
-                <Server className="w-4 h-4" />
-                <span>Section 2</span>
-              </div>
-              <h2 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-                Server &amp; Operating System Requirements
-              </h2>
-              <p className="text-sm text-zinc-300 leading-relaxed">
-                PortalOps supports the Ubuntu and Debian releases below, with no proprietary vendor lock-in.
-              </p>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
-                <div className="p-4 rounded-xl bg-[#081419] border border-white/10 space-y-2">
-                  <div className="text-xs font-bold text-white flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-[#00DF8F]" />
-                    <span>Supported Linux Distributions</span>
-                  </div>
-                  <ul className="text-xs text-zinc-400 space-y-1 list-disc list-inside">
-                    <li>Ubuntu 24.04 LTS (Noble Numbat), recommended</li>
-                    <li>Ubuntu 22.04 LTS (Jammy Jellyfish)</li>
-                    <li>Ubuntu 20.04 LTS (Focal Fossa)</li>
-                    <li>Debian 12 (Bookworm) &amp; Debian 11 (Bullseye)</li>
-                  </ul>
-                </div>
-
-                <div className="p-4 rounded-xl bg-[#081419] border border-white/10 space-y-2">
-                  <div className="text-xs font-bold text-white flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-[#00DF8F]" />
-                    <span>Minimum Hardware Footprint</span>
-                  </div>
-                  <ul className="text-xs text-zinc-400 space-y-1 list-disc list-inside">
-                    <li>CPU: 1 vCPU (x86_64 or ARM64)</li>
-                    <li>RAM: 1 GB (2 GB+ recommended for Node.js builds)</li>
-                    <li>Storage: 10 GB SSD / NVMe</li>
-                    <li>Network: Static public IPv4 or dual-stack IPv4/IPv6</li>
-                  </ul>
-                </div>
-              </div>
-            </section>
-
-            {/* Section 3: Setup Script & Ed25519 */}
-            <section id="agent-script" className="space-y-4 scroll-mt-28">
-              <div className="flex items-center gap-2 text-xs font-mono text-[#00DF8F] uppercase tracking-wider font-semibold">
-                <Shield className="w-4 h-4" />
-                <span>Section 3</span>
-              </div>
-              <h2 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-                Setup Script &amp; Ed25519 Key Management
-              </h2>
-              <p className="text-sm text-zinc-300 leading-relaxed">
-                Under the recommended keyless 1-line script, <strong className="text-white">PortalOps never requests, stores, or handles your root password</strong>. The setup script runs directly on your VPS to configure an isolated <code className="text-teal-300 bg-white/5 px-1 py-0.5 rounded font-mono">portalops</code> user adhering to the principle of least privilege. For teams opting for direct SSH connection, credentials are protected by AES-256-GCM envelope encryption.
-              </p>
-
-              <div className="p-5 rounded-2xl bg-[#081419] border border-white/10 space-y-3 font-mono text-xs">
-                <div className="text-zinc-400 text-xs font-sans pb-1">
-                  What happens when the script runs on your machine:
-                </div>
-                <div className="space-y-2 text-zinc-300">
-                  <div className="flex items-start gap-2">
-                    <span className="text-[#00DF8F]">1.</span>
-                    <span>Creates system group and user: <code className="text-teal-300 bg-white/5 px-1">useradd -m -s /bin/bash portalops</code></span>
-                  </div>
-                  <div className="flex items-start gap-2">
-                    <span className="text-[#00DF8F]">2.</span>
-                    <span>Generates isolated SSH directory: <code className="text-teal-300 bg-white/5 px-1">/home/portalops/.ssh/authorized_keys</code> with strict 0600 permissions</span>
-                  </div>
-                  <div className="flex items-start gap-2">
-                    <span className="text-[#00DF8F]">3.</span>
-                    <span>Adds dedicated Ed25519 public key authorized exclusively for deployment jobs</span>
-                  </div>
-                  <div className="flex items-start gap-2">
-                    <span className="text-[#00DF8F]">4.</span>
-                    <span>Configures scoped sudoers file in <code className="text-teal-300 bg-white/5 px-1">/etc/sudoers.d/portalops</code> strictly limited to Nginx reload, systemctl restart, and certbot</span>
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            {/* Section 4: Firewall */}
-            <section id="firewall" className="space-y-4 scroll-mt-28">
-              <div className="flex items-center gap-2 text-xs font-mono text-[#00DF8F] uppercase tracking-wider font-semibold">
-                <Cpu className="w-4 h-4" />
-                <span>Section 4</span>
-              </div>
-              <h2 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-                Firewall &amp; Port Requirements
-              </h2>
-              <p className="text-sm text-zinc-300 leading-relaxed">
-                Ensure your cloud provider firewall (or UFW on the machine) allows incoming traffic on these three primary ports:
-              </p>
-
-              <div className="overflow-x-auto rounded-xl border border-white/10">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-[#040A0D] text-zinc-400 font-mono text-[11px] border-b border-white/10">
-                    <tr>
-                      <th className="py-3 px-4">Port</th>
-                      <th className="py-3 px-4">Protocol</th>
-                      <th className="py-3 px-4">Purpose</th>
-                      <th className="py-3 px-4">Access Level</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/5 font-mono text-zinc-300">
-                    <tr>
-                      <td className="py-3 px-4 font-bold text-teal-300">22 / TCP</td>
-                      <td className="py-3 px-4">SSH</td>
-                      <td className="py-3 px-4 font-sans">Automated deployment scripts &amp; commands</td>
-                      <td className="py-3 px-4 text-[#00DF8F]">Key-authenticated only</td>
-                    </tr>
-                    <tr>
-                      <td className="py-3 px-4 font-bold text-teal-300">80 / TCP</td>
-                      <td className="py-3 px-4">HTTP</td>
-                      <td className="py-3 px-4 font-sans">Web traffic &amp; Let's Encrypt ACME verification</td>
-                      <td className="py-3 px-4 text-emerald-400">Public</td>
-                    </tr>
-                    <tr>
-                      <td className="py-3 px-4 font-bold text-teal-300">443 / TCP</td>
-                      <td className="py-3 px-4">HTTPS</td>
-                      <td className="py-3 px-4 font-sans">Encrypted TLS production application traffic</td>
-                      <td className="py-3 px-4 text-emerald-400">Public</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </section>
-
-            {/* Section 5: Atomic Symlink Architecture */}
-            <section id="symlink-structure" className="space-y-4 scroll-mt-28">
-              <div className="flex items-center gap-2 text-xs font-mono text-[#00DF8F] uppercase tracking-wider font-semibold">
-                <FolderTree className="w-4 h-4" />
-                <span>Section 5</span>
-              </div>
-              <h2 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-                Atomic Symlink Directory Architecture
-              </h2>
-              <p className="text-sm text-zinc-300 leading-relaxed">
-                PortalOps never builds or installs dependencies inside the active webroot. It builds each release in a timestamped directory and goes live with an atomic symlink swap:
-              </p>
-
-              <div className="p-5 rounded-2xl bg-[#040A0D] border border-white/10 font-mono text-xs text-zinc-300 space-y-2">
-                <div className="text-zinc-500">/var/www/my-storefront/</div>
-                <div className="pl-4 text-teal-300">├── current -&gt; /var/www/my-storefront/releases/20261112-154 <span className="text-zinc-500">(active symlink pointer)</span></div>
-                <div className="pl-4 text-zinc-300">├── releases/</div>
-                <div className="pl-8 text-zinc-400">├── 20261112-152/ <span className="text-zinc-500">(previous release)</span></div>
-                <div className="pl-8 text-zinc-400">├── 20261112-153/ <span className="text-zinc-500">(rollback standby)</span></div>
-                <div className="pl-8 text-[#00DF8F]">└── 20261112-154/ <span className="text-zinc-500">(currently live)</span></div>
-                <div className="pl-4 text-zinc-300">├── shared/</div>
-                <div className="pl-8 text-amber-300">├── .env <span className="text-zinc-500">(encrypted symlinked environment)</span></div>
-                <div className="pl-8 text-zinc-400">└── storage/ <span className="text-zinc-500">(persistent uploads &amp; media)</span></div>
-              </div>
-              <p className="text-xs text-zinc-400 leading-relaxed">
-                When a new deployment finishes compiling and health probes pass, the command <code className="text-[#00DF8F] bg-white/5 px-1 py-0.5 rounded font-mono">ln -sfn /var/www/app/releases/[new] /var/www/app/current</code> executes atomically in less than 1 millisecond. If anything fails before that step, the active release is never touched.
-              </p>
-            </section>
-
-            {/* Section 6: Supported Stacks */}
-            <section id="stacks" className="space-y-4 scroll-mt-28">
-              <div className="flex items-center gap-2 text-xs font-mono text-[#00DF8F] uppercase tracking-wider font-semibold">
-                <Layers className="w-4 h-4" />
-                <span>Section 6</span>
-              </div>
-              <h2 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-                Supported Application Stacks &amp; Frameworks
-              </h2>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
-                <div className="p-4 rounded-xl bg-[#081419] border border-white/10 space-y-2">
-                  <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                    <Code2 className="w-4 h-4 text-[#00DF8F]" />
-                    <span>Node.js / PM2 Ecosystem</span>
-                  </h3>
-                  <p className="text-xs text-zinc-400 leading-relaxed">
-                    Native support for Next.js (SSR &amp; Standalone), Express, NestJS, Remix, Nuxt, and Fastify. Managed under PM2 cluster mode with automatic core-count balancing.
-                  </p>
-                </div>
-
-                <div className="p-4 rounded-xl bg-[#081419] border border-white/10 space-y-2">
-                  <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                    <Layers className="w-4 h-4 text-[#00DF8F]" />
-                    <span>PHP &amp; Laravel Ecosystem</span>
-                  </h3>
-                  <p className="text-xs text-zinc-400 leading-relaxed">
-                    PHP 8.2 &amp; 8.3 FPM, Composer optimization, Laravel Artisan queue workers supervised via systemd, and automatic OPcache invalidation.
-                  </p>
-                </div>
-
-                <div className="p-4 rounded-xl bg-[#081419] border border-white/10 space-y-2">
-                  <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                    <Zap className="w-4 h-4 text-[#00DF8F]" />
-                    <span>Static Single Page Apps (SPA)</span>
-                  </h3>
-                  <p className="text-xs text-zinc-400 leading-relaxed">
-                    Vite, React, Vue, Svelte, Astro, and plain HTML. Nginx serves pre-compressed Brotli/Gzip assets with aggressive client-side caching headers.
-                  </p>
-                </div>
-              </div>
-            </section>
-
-            {/* Section 7: Secret Vault & Migrations */}
-            <section id="env-secrets" className="space-y-4 scroll-mt-28">
-              <div className="flex items-center gap-2 text-xs font-mono text-[#00DF8F] uppercase tracking-wider font-semibold">
-                <Database className="w-4 h-4" />
-                <span>Section 7</span>
-              </div>
-              <h2 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-                Environment Variables &amp; Database Migrations
-              </h2>
-              <p className="text-sm text-zinc-300 leading-relaxed">
-                Environment secrets are stored in PortalOps using <strong className="text-white">AES-256-GCM envelope encryption</strong>. During deployment, the variables are written to <code className="text-teal-300 bg-white/5 px-1 py-0.5 rounded font-mono">shared/.env</code> on your server.
-              </p>
-              <div className="p-4 rounded-xl bg-[#081419] border border-white/10 space-y-2 text-xs text-zinc-400">
-                <div className="font-semibold text-white">Automated Database Migration Hooks:</div>
-                <p>
-                  You can specify migration commands that run after dependencies build, but <em>before</em> the symlink swap. If the migration fails, the deploy halts, and traffic stays on the previous stable release.
-                </p>
-                <div className="font-mono text-teal-300 bg-[#040A0D] p-2.5 rounded-lg border border-white/5">
-                  # Node (Prisma)<br />
-                  npx prisma migrate deploy<br /><br />
-                  # PHP (Laravel)<br />
-                  php artisan migrate --force
-                </div>
-              </div>
-            </section>
-
-            {/* Section 8: Troubleshooting & Rollbacks */}
-            <section id="troubleshooting" className="space-y-4 scroll-mt-28">
-              <div className="flex items-center gap-2 text-xs font-mono text-[#00DF8F] uppercase tracking-wider font-semibold">
-                <RotateCcw className="w-4 h-4" />
-                <span>Section 8</span>
-              </div>
-              <h2 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-                Instant Rollbacks &amp; Troubleshooting
-              </h2>
-              <p className="text-sm text-zinc-300 leading-relaxed">
-                If a deployment passes preflight checks but causes runtime errors in production, you can trigger an instant rollback directly from the PortalOps Console:
-              </p>
-
-              <div className="p-5 rounded-2xl bg-[#081419] border border-white/10 space-y-3">
-                <div className="flex items-center gap-2 text-sm font-bold text-white">
-                  <RotateCcw className="w-4 h-4 text-[#00DF8F]" />
-                  <span>1-Click Symlink Rollback (&lt;100ms)</span>
-                </div>
-                <p className="text-xs text-zinc-400 leading-relaxed">
-                  PortalOps keeps the last 5 successful releases preserved on your server. Clicking <strong className="text-white">Rollback</strong> points the <code className="text-teal-300 bg-white/5 px-1 font-mono">/current</code> symlink back to the prior release folder and signals PM2 or Nginx to reload. No rebuild is needed.
-                </p>
-              </div>
-            </section>
-
-          </main>
-        </div>
-      </div>
-
-      {/* Footer */}
-      <PublicFooter />
     </div>
   )
 }
 
+function Steps({ items }) {
+  return (
+    <ol className="mt-6 space-y-4">
+      {items.map((item, i) => (
+        <li key={i} className="flex gap-4">
+          <span className="w-7 h-7 shrink-0 rounded-full border border-white/10 bg-white/[0.04] font-mono text-[12.5px] text-[#00DF8F] flex items-center justify-center" aria-hidden="true">
+            {i + 1}
+          </span>
+          <div className="pt-0.5 text-[15.5px] leading-[1.7] text-zinc-400">{item}</div>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+function Table({ head, rows }) {
+  return (
+    <div className="mt-6 overflow-x-auto rounded-xl border border-white/[0.08]">
+      <table className="w-full text-left text-[14px]">
+        <thead className="bg-white/[0.03] text-zinc-300">
+          <tr>
+            {head.map((h) => (
+              <th key={h} scope="col" className="px-4 py-3 font-medium">{h}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-white/[0.06] text-zinc-400">
+          {rows.map((r, i) => (
+            <tr key={i}>
+              {r.map((c, j) => (
+                <td key={j} className="px-4 py-3 align-top leading-relaxed">{c}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function Block({ children }) {
+  return <pre className="whitespace-pre text-zinc-300">{children}</pre>
+}
+
+/** Highlights the section being read in the table of contents. */
+function useActiveSection() {
+  const [active, setActive] = useState(TOC[0][0])
+  useEffect(() => {
+    const els = TOC.map(([id]) => document.getElementById(id)).filter(Boolean)
+    const obs = new IntersectionObserver(
+      (entries) => {
+        const visible = entries.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)
+        if (visible[0]) setActive(visible[0].target.id)
+      },
+      { rootMargin: '-80px 0px -70% 0px' },
+    )
+    els.forEach((el) => obs.observe(el))
+    return () => obs.disconnect()
+  }, [])
+  return active
+}
+
+const CURL = `curl -X POST "https://portalops.online/api/v1/projects/$PROJECT_ID/deploy" \\
+  -H "Authorization: Bearer $PORTALOPS_TOKEN" \\
+  -H "Content-Type: application/json" \\
+  -d '{ "branch": "main", "targetIds": ["$TARGET_ID"] }'`
+
+const RESPONSE = `HTTP/1.1 202 Accepted
+{
+  "started": [ { "id": "…", "number": 128, "targetId": "…", "status": "QUEUED" } ],
+  "skipped": []
+}`
+
+const ACTIONS = `# .github/workflows/deploy.yml
+name: Deploy
+on:
+  push:
+    branches: [main]
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy with PortalOps
+        run: |
+          curl --fail -X POST \\
+            "https://portalops.online/api/v1/projects/\${{ vars.PORTALOPS_PROJECT_ID }}/deploy" \\
+            -H "Authorization: Bearer \${{ secrets.PORTALOPS_TOKEN }}" \\
+            -H "Content-Type: application/json" \\
+            -d '{ "branch": "main" }'`
+
+export function DocsView() {
+  const active = useActiveSection()
+
+  return (
+    <SiteLayout title="Documentation">
+      <PageHero
+        eyebrow="Documentation"
+        title="Deploy your first app in about ten minutes."
+        lead="Connect a server, point a project at your repository, and deploy. These docs describe exactly what PortalOps does on your server, so nothing is a surprise."
+      >
+        <div className="flex flex-wrap gap-3">
+          <ButtonLink href="#quickstart" arrow>Start the quickstart</ButtonLink>
+          <ButtonLink href="#api" tone="secondary">API tokens & CI</ButtonLink>
+        </div>
+      </PageHero>
+
+      <Container className="py-14 sm:py-16 grid lg:grid-cols-[220px_1fr] gap-12">
+        {/* Table of contents */}
+        <nav aria-label="On this page" className="hidden lg:block">
+          <div className="sticky top-24">
+            <div className="text-[12px] font-mono uppercase tracking-[0.14em] text-zinc-500">On this page</div>
+            <ul className="mt-4 space-y-0.5 border-l border-white/[0.08]">
+              {TOC.map(([id, label]) => (
+                <li key={id}>
+                  <a
+                    href={`#${id}`}
+                    aria-current={active === id ? 'location' : undefined}
+                    className={`-ml-px block border-l py-1.5 pl-4 text-[14px] transition-colors ${active === id ? 'border-[#00DF8F] text-white' : 'border-transparent text-zinc-500 hover:text-zinc-200'}`}
+                  >
+                    {label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </nav>
+
+        <article className="min-w-0 max-w-[760px] space-y-20">
+          {/* Mobile table of contents */}
+          <details className="lg:hidden rounded-xl border border-white/[0.08] bg-[#0A1215] px-5 py-4">
+            <summary className="cursor-pointer text-[15px] font-medium text-white">On this page</summary>
+            <ul className="mt-3 space-y-2">
+              {TOC.map(([id, label]) => (
+                <li key={id}>
+                  <a href={`#${id}`} className="text-[14.5px] text-zinc-400 hover:text-white">{label}</a>
+                </li>
+              ))}
+            </ul>
+          </details>
+
+          <section>
+            <H2 id="quickstart">Quickstart</H2>
+            <Steps
+              items={[
+                <>
+                  <a href="/register" className="text-[#00DF8F] hover:underline">Create an account</a>. You get a workspace with a 14-day trial; no card is needed.
+                </>,
+                <>
+                  In <strong className="text-zinc-200">Servers</strong>, add a server: its address, SSH port and user. Let PortalOps generate an SSH key and add the public key it
+                  shows to <Code>~/.ssh/authorized_keys</Code> on the server, or use the server's password. Click <strong className="text-zinc-200">Test</strong> to check the
+                  connection.
+                </>,
+                <>
+                  In <strong className="text-zinc-200">Projects</strong>, create a project from your repository URL (or pick one after connecting GitHub) and its default branch.
+                </>,
+                <>
+                  Add a <strong className="text-zinc-200">target</strong> for each place the app runs, such as Staging and Production: the server, the absolute folder to deploy
+                  into, an optional branch, and commands to run before and after.
+                </>,
+                <>Add environment variables for each target. They are written to <Code>.env</Code> in the target folder on every deploy.</>,
+                <>
+                  Click <strong className="text-zinc-200">Deploy</strong> and watch the log. To deploy on every push, turn on auto-deploy and add the{' '}
+                  <a href="#webhooks" className="text-[#00DF8F] hover:underline">webhook</a>.
+                </>,
+              ]}
+            />
+          </section>
+
+          <section>
+            <H2 id="requirements">Server requirements</H2>
+            <P>PortalOps installs nothing permanent on your server. It connects over SSH, runs a bash script and disconnects. The server needs:</P>
+            <Table
+              head={['Server', 'What it needs']}
+              rows={[
+                ['Linux VPS (Ubuntu, Debian and similar)', <>SSH access, <Code>bash</Code> and <Code>git</Code>, plus your app's runtime.</>],
+                ['Shared hosting (cPanel, Hostinger and similar)', 'SSH access enabled in your hosting panel, and git. PortalOps looks for the PHP and Node.js versions these hosts install.'],
+                ['Windows Server', <>The OpenSSH server and Git for Windows, whose bash runs the deploy script. PHP from WAMP, XAMPP or Laragon is found automatically.</>],
+              ]}
+            />
+            <P>
+              For the app itself: PHP and Composer for Laravel and other PHP apps, Node.js and npm for Node.js apps and front-ends that need a build. The server fetches the
+              repository itself, so it must be able to reach your Git host.
+            </P>
+            <Note>
+              For a private repository, tick <strong>This repository is private</strong> when you create the project (or open the project's Settings tab).
+              PortalOps generates a deploy key, or takes your own private key without a passphrase. Add the public key to the repository as a read-only
+              deploy key, then use <strong>Test access</strong> to check it from one of your servers. During a deploy the key is written to a file only the
+              SSH user can read, used for the fetch, and deleted. An HTTPS URL with an access token also works.
+            </Note>
+          </section>
+
+          <section>
+            <H2 id="servers">Connecting a server</H2>
+            <CheckList
+              className="mt-6"
+              items={[
+                <span key="k">With key authentication and no key pasted, PortalOps generates a key pair and shows the public key once. The private key is encrypted and never shown.</span>,
+                <span key="p">Passwords and pasted private keys (with optional passphrase) are encrypted with AES-256-GCM before they are stored.</span>,
+                <span key="f">
+                  The first successful connection pins the server's host key fingerprint. If it changes later, connections are refused until an admin resets the fingerprint on
+                  the server's page, which is audited.
+                </span>,
+                <span key="u">The default SSH user is <Code>portalops</Code> on port 22; change both to match your server.</span>,
+              ]}
+            />
+          </section>
+
+          <section>
+            <H2 id="projects">Projects and targets</H2>
+            <P>
+              A <strong className="text-zinc-200">project</strong> is one repository. A <strong className="text-zinc-200">target</strong> is one place it runs: a server, an absolute
+              folder such as <Code>/var/www/shop</Code> (on Windows, <Code>/c/inetpub/shop</Code>), and the branch to deploy (the project's default branch if left empty).
+            </P>
+            <Table
+              head={['Target field', 'Used for']}
+              rows={[
+                ['Name', <>Also decides the environment: names containing <em>staging</em>, <em>qa</em>/<em>test</em>, <em>preview</em> or <em>dev</em> are treated as those; any other name counts as <strong className="text-zinc-200">production</strong>, which guardrails protect.</>],
+                ['Pre-deploy commands', 'Run after the code is fetched and .env is written, before PortalOps builds the app.'],
+                ['Post-deploy commands', <>Run after the build, e.g. <Code>php artisan migrate --force</Code> or restarting a process manager.</>],
+              ]}
+            />
+          </section>
+
+          <section>
+            <H2 id="environment">Environment variables</H2>
+            <P>
+              Each target has its own variables, up to 200. On every deploy they are written to <Code>.env</Code> in the target folder with owner-only permissions. Values are sent
+              encoded inside the script, so they never appear in the deploy log, and the audit log records which keys changed, never their values.
+            </P>
+            <Note>Only workspace admins can read or change environment values. Deployers and viewers see neither the values nor the editor.</Note>
+          </section>
+
+          <section>
+            <H2 id="deploys">What a deploy does</H2>
+            <P>A deploy runs on the worker, one at a time per target. If a target already has a deploy queued or running, a new request for it is skipped, not queued twice.</P>
+            <Steps
+              items={[
+                'Connects over SSH and checks the pinned host key.',
+                <>In the target folder, fetches the branch from your repository and checks out the exact commit (<Code>git fetch</Code>, then <Code>git reset --hard</Code>). The deploy updates this folder in place.</>,
+                <>Writes <Code>.env</Code> from the target's variables, then runs your pre-deploy commands.</>,
+                'Detects the app and prepares it: Laravel and PHP apps get Composer dependencies, storage permissions and links, and web-server routing; front-ends get their build and SPA routing; Node.js apps get their dependencies.',
+                'Runs your post-deploy commands.',
+                'Records the commit, streams every line of output into the log, and marks the deploy succeeded or failed.',
+              ]}
+            />
+            <Note>
+              Deploys stop at the time limit (30 minutes by default) and can be cancelled from the console. Because files are updated in place, there is a short window
+              during each deploy while files and dependencies change; atomic release switching isn't available yet.
+            </Note>
+          </section>
+
+          <section>
+            <H2 id="rollbacks">Rollbacks</H2>
+            <P>
+              Rolling back starts a new deploy of an earlier successful commit on the same target, so it goes through the same steps and appears in the history with the trigger{' '}
+              <Code>ROLLBACK</Code>. Admins and deployers can roll back.
+            </P>
+            <P>
+              With <strong className="text-zinc-200">Roll back automatically when a deploy fails</strong> on (Settings → Security), a failed deploy queues a rollback to the
+              target's last successful commit. A failed rollback never triggers another one.
+            </P>
+          </section>
+
+          <section>
+            <H2 id="guardrails">Guardrails</H2>
+            <Table
+              head={['Guardrail', 'What it does']}
+              rows={[
+                ['Freeze windows', 'Block deploys to an environment between two times. Admins, and any roles the window allows, can override with a written emergency reason, which is audited.'],
+                ['Weekend change window', 'When enabled in Policy Guardrails, blocks production deploys from Friday 16:00 to Sunday 23:59 UTC. Admins can override with a reason; webhook deploys cannot.'],
+                ['Protected branches', 'Production targets only accept the project default branch, main, master or release/*. Rollbacks are allowed.'],
+              ]}
+            />
+            <P>
+              Overrides are sent as <Code>emergencyBypass</Code> with the deploy request.
+            </P>
+          </section>
+
+          <section>
+            <H2 id="webhooks">GitHub & GitLab webhooks</H2>
+            <P>
+              Turn on <strong className="text-zinc-200">auto-deploy</strong> for the project, then add a webhook in your repository settings. Each project has its own URL and
+              secret. The secret is shown once, when the project is created; if you lose it, regenerate it on the project page and update the webhook.
+            </P>
+            <Table
+              head={['Setting', 'GitHub', 'GitLab']}
+              rows={[
+                ['Payload URL', <Code key="g">/api/v1/webhooks/github/&lt;projectId&gt;</Code>, <Code key="l">/api/v1/webhooks/gitlab/&lt;projectId&gt;</Code>],
+                ['Content type', <Code key="g">application/json</Code>, 'JSON (default)'],
+                ['Secret', <>The project secret, checked as <Code>X-Hub-Signature-256</Code></>, <>The project secret, sent as <Code>X-Gitlab-Token</Code></>],
+                ['Events', 'Just the push event', 'Push events'],
+              ]}
+            />
+            <P>
+              A push deploys every target whose branch matches the pushed branch, at the pushed commit. Pings, other events, deleted branches and branches no target deploys
+              are acknowledged and ignored. Unsigned or wrongly signed deliveries get <Code>401</Code>, and repeated deliveries are ignored.
+            </P>
+          </section>
+
+          <section>
+            <H2 id="api">API tokens & CI</H2>
+            <P>
+              Admins create tokens in Settings → API Tokens. A token starts with <Code>dp_live_</Code> and is shown once. It acts as the person who created it, limited by its
+              scope:
+            </P>
+            <Table
+              head={['Scope', 'Allows']}
+              rows={[
+                [<Code key="r">deploy:read</Code>, 'Reading projects, servers, deploys and logs.'],
+                [<Code key="w">deploy:write</Code>, 'The above, plus starting, cancelling and rolling back deploys, if the creator is an admin or deployer.'],
+              ]}
+            />
+            <P>
+              Tokens work only for <Code>/projects</Code>, <Code>/servers</Code>, <Code>/deployments</Code>, <Code>/telemetry</Code> and <Code>/governance</Code>. Requests
+              with a token need no cookies or CSRF header.
+            </P>
+            <H3>Start a deploy</H3>
+            <CodeWindow title="terminal" className="mt-4">
+              <Block>{CURL}</Block>
+            </CodeWindow>
+            <P>
+              The body is optional: <Code>branch</Code> overrides the targets' branches, <Code>targetIds</Code> limits the deploy to some targets (all targets otherwise), and{' '}
+              <Code>emergencyBypass</Code> carries an override reason. The response is <Code>202</Code>:
+            </P>
+            <CodeWindow title="response" className="mt-4">
+              <Block>{RESPONSE}</Block>
+            </CodeWindow>
+            <P>
+              Follow a deploy with <Code>GET /api/v1/deployments/&lt;id&gt;</Code> and its log with <Code>GET /api/v1/deployments/&lt;id&gt;/logs</Code>. Starting deploys is
+              limited to 30 requests a minute.
+            </P>
+            <H3>GitHub Actions</H3>
+            <CodeWindow title=".github/workflows/deploy.yml" className="mt-4">
+              <Block>{ACTIONS}</Block>
+            </CodeWindow>
+          </section>
+
+          <section>
+            <H2 id="notifications">Chat notifications</H2>
+            <P>
+              Admins can add a Slack, Microsoft Teams or Discord incoming webhook in Settings → Notifications. PortalOps posts when a deploy starts, succeeds or fails. Webhook
+              URLs are stored encrypted and must be HTTPS addresses on that service's own webhook hosts. A failed delivery never affects the deploy.
+            </P>
+          </section>
+
+          <section>
+            <H2 id="roles">Roles</H2>
+            <Table
+              head={['Role', 'Can']}
+              rows={[
+                ['Admin', 'Everything: projects, servers, environment values, members, API tokens, notifications, guardrails, billing, workspace settings, audit log.'],
+                ['Deployer', 'Start, cancel and roll back deploys; view everything a viewer can.'],
+                ['Viewer', 'View projects, servers, deploys and logs.'],
+              ]}
+            />
+          </section>
+
+          <section>
+            <H2 id="settings">Workspace settings</H2>
+            <P>Admins set these in Settings → General and Settings → Security. Each change is recorded in the audit log.</P>
+            <Table
+              head={['Setting', 'Effect']}
+              rows={[
+                ['Deploys running at once', 'Lowers your plan’s limit for the workspace.'],
+                ['Deploy time limit', 'Lowers the 30-minute default.'],
+                ['Keep deploy logs', 'Deletes log lines sooner than the 90-day default. Deploy records stay.'],
+                ['Protect production branches', 'See Guardrails.'],
+                ['Roll back automatically', 'See Rollbacks.'],
+                ['Require two-factor sign-in', 'Members without it can only reach their profile until they turn it on.'],
+                ['Sign out after inactivity', 'Ends sessions idle for the chosen time (checked every 15 minutes).'],
+              ]}
+            />
+          </section>
+
+          <Card className="p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+            <div>
+              <div className="text-[16px] font-semibold text-white">Still stuck?</div>
+              <p className="mt-1 text-[14.5px] text-zinc-400">Send us the deploy number and what you expected to happen.</p>
+            </div>
+            <ButtonLink to="/contact?category=support" tone="secondary" arrow>Contact support</ButtonLink>
+          </Card>
+        </article>
+      </Container>
+
+      <CtaBand />
+    </SiteLayout>
+  )
+}

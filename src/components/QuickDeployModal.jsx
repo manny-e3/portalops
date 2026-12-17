@@ -1,259 +1,174 @@
-import { useState, useEffect } from 'react'
-import { X, Play, GitBranch, Server, Loader2, AlertCircle, Lock } from 'lucide-react'
+import { useState, useEffect, useMemo } from 'react'
+import { Rocket } from 'lucide-react'
 import { api } from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import { checkFreezeStatus } from '../utils/freezeWindows'
+import { Modal, Button, Alert, Field, Loading, Mono, inputClass, selectClass } from './app/ui'
 
-export function QuickDeployModal({
-  isOpen,
-  onClose,
-  projects: propProjects,
-  servers: propServers,
-  onDeploySuccess
-}) {
+const listOf = (res) => (Array.isArray(res) ? res : res?.items ?? [])
+
+/**
+ * Deploy a project from anywhere: pick the project, the targets, and optionally a branch.
+ * Sends POST /projects/:id/deploy with { targetIds, branch?, emergencyBypass? }. The server
+ * checks freeze windows and protected branches; the notice here is a heads-up.
+ */
+export function QuickDeployModal({ isOpen, onClose, projects: propProjects, onDeploySuccess }) {
   const [projects, setProjects] = useState(propProjects || [])
-  const [servers, setServers] = useState(propServers || [])
   const [loading, setLoading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState(null)
-
-  const [selectedProjectId, setSelectedProjectId] = useState('')
-  const [branch, setBranch] = useState('main')
-  const [commitMsg, setCommitMsg] = useState('Manual release deployment')
-  const [emergencyBypassNote, setEmergencyBypassNote] = useState('')
+  const [projectId, setProjectId] = useState('')
+  const [targetIds, setTargetIds] = useState([])
+  const [branch, setBranch] = useState('')
+  const [bypassReason, setBypassReason] = useState('')
 
   const { role } = useAuth()
   const freezeCheck = checkFreezeStatus('production', role)
   const isLocked = freezeCheck.isBlocked && !freezeCheck.canBypass
-  const requiresBypass = freezeCheck.isBlocked && freezeCheck.canBypass
+  const needsReason = freezeCheck.isBlocked && freezeCheck.canBypass
 
   useEffect(() => {
     if (!isOpen) {
       setError(null)
+      setBypassReason('')
       return
     }
-
-    if (!propProjects || propProjects.length === 0) {
-      setLoading(true)
-      Promise.allSettled([api('/projects'), api('/servers')])
-        .then(([pRes, sRes]) => {
-          const pList = pRes.status === 'fulfilled' ? (Array.isArray(pRes.value) ? pRes.value : pRes.value?.items || []) : []
-          const sList = sRes.status === 'fulfilled' ? (Array.isArray(sRes.value) ? sRes.value : sRes.value?.items || []) : []
-          setProjects(pList)
-          setServers(sList)
-          if (pList.length > 0) setSelectedProjectId(pList[0].id)
-        })
-        .finally(() => setLoading(false))
-    } else {
+    // The dashboard passes projects with their targets; otherwise fetch them.
+    if (propProjects?.length) {
       setProjects(propProjects)
-      if (propProjects.length > 0 && !selectedProjectId) {
-        setSelectedProjectId(propProjects[0].id)
-      }
-      if (propServers) setServers(propServers)
+      return
     }
-  }, [isOpen, propProjects, propServers])
+    setLoading(true)
+    api('/projects', { query: { limit: 100 } })
+      .then((res) => setProjects(listOf(res)))
+      .catch((err) => setError(err.message || 'Projects could not be loaded.'))
+      .finally(() => setLoading(false))
+  }, [isOpen, propProjects])
+
+  // Default to the first project, and all of its targets.
+  useEffect(() => {
+    if (!isOpen || !projects.length) return
+    if (!projects.some((p) => p.id === projectId)) setProjectId(projects[0].id)
+  }, [isOpen, projects, projectId])
+
+  const project = useMemo(() => projects.find((p) => p.id === projectId), [projects, projectId])
+  const targets = project?.targets || []
+
+  useEffect(() => {
+    setTargetIds(targets.map((t) => t.id))
+    setBranch('')
+  }, [projectId, targets.length])
 
   if (!isOpen) return null
 
+  const toggleTarget = (id) => setTargetIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+
   const handleSubmit = async (e) => {
     e.preventDefault()
-    if (!selectedProjectId) {
-      setError('Please select a project to deploy.')
-      return
-    }
-
-    if (isLocked) {
-      setError(`Deployments are locked by active freeze: "${freezeCheck.freeze.reason}".`)
-      return
-    }
-
+    if (!projectId || targetIds.length === 0) return setError('Choose at least one target.')
     setSubmitting(true)
     setError(null)
     try {
-      const res = await api(`/projects/${selectedProjectId}/deploy`, {
+      const res = await api(`/projects/${projectId}/deploy`, {
         method: 'POST',
         body: {
-          branch: branch.trim() || 'main',
-          emergencyBypass: requiresBypass ? emergencyBypassNote : undefined
-        }
+          targetIds,
+          ...(branch.trim() ? { branch: branch.trim() } : {}),
+          ...(needsReason && bypassReason.trim() ? { emergencyBypass: bypassReason.trim() } : {}),
+        },
       })
-      if (onDeploySuccess) {
-        onDeploySuccess(res)
-      }
+      onDeploySuccess?.(res)
       onClose()
     } catch (err) {
-      console.error('Failed to trigger quick deploy:', err)
-      setError(err?.message || 'Failed to dispatch deployment. Please try again.')
+      setError(err?.message || 'The deploy could not be started.')
     } finally {
       setSubmitting(false)
     }
   }
 
+  const blocked = submitting || !project || targetIds.length === 0 || isLocked || (needsReason && !bypassReason.trim())
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#101d26]/50 backdrop-blur-xs select-none">
-      <div className="w-full max-w-[480px] bg-[#FFFFFF] border border-[#CDD4D0] rounded-[8px] overflow-hidden shadow-xl animate-in fade-in zoom-in-95 duration-150">
-        {/* Header */}
-        <div className="h-[46px] px-4 border-b border-[#E2E7E4] flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="w-6 h-6 rounded-[4px] bg-[#005459] text-white flex items-center justify-center">
-              <Play className="w-3.5 h-3.5 fill-current" />
-            </div>
-            <h3 className="text-[14px] font-semibold text-[#101d26] tracking-tight">
-              Quick Deploy Service
-            </h3>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-6 h-6 rounded-[4px] text-[#565f6b] hover:text-[#101d26] hover:bg-[#F4F6F5] flex items-center justify-center cursor-pointer transition-colors"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Active Freeze Window Alert */}
+    <Modal
+      open
+      onClose={submitting ? undefined : onClose}
+      title="Deploy"
+      description="Runs each selected target's deploy steps on its server."
+      footer={
+        <>
+          <Button onClick={onClose} disabled={submitting}>
+            Cancel
+          </Button>
+          <Button type="submit" form="quick-deploy-form" tone="primary" icon={Rocket} loading={submitting} disabled={blocked}>
+            {submitting ? 'Queueing…' : targetIds.length > 1 ? `Deploy ${targetIds.length} targets` : 'Deploy'}
+          </Button>
+        </>
+      }
+    >
+      <form id="quick-deploy-form" onSubmit={handleSubmit} className="space-y-4">
         {freezeCheck.isBlocked && (
-          <div className="mx-5 mt-4 p-3 rounded-[6px] bg-[#FAEBE9] border border-[#F1B5AC] text-[12px] text-[#C2412D] space-y-1">
-            <div className="flex items-center gap-2 font-bold">
-              <Lock className="w-3.5 h-3.5 shrink-0" />
-              <span>Production Deployment Freeze Active</span>
-            </div>
-            <p className="text-[11px] leading-relaxed">
-              Reason: <strong>{freezeCheck.freeze.reason}</strong> (Ends: {new Date(freezeCheck.freeze.endsAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})
-            </p>
-            {requiresBypass ? (
-              <div className="pt-2 border-t border-[#F1B5AC]/60">
-                <span className="text-[11px] font-semibold text-[#902415] block mb-1">
-                  Admin Emergency Override Reason:
-                </span>
-                <input
-                  type="text"
-                  value={emergencyBypassNote}
-                  onChange={(e) => setEmergencyBypassNote(e.target.value)}
-                  placeholder="Enter emergency operational justification..."
-                  className="w-full h-[28px] px-2 bg-white border border-[#F1B5AC] rounded text-[11px] text-[#101d26] outline-none"
-                  required
-                />
-              </div>
-            ) : (
-              <p className="text-[11px] font-semibold text-[#902415]">
-                Only ADMIN emergency overrides are allowed during this freeze window.
-              </p>
-            )}
-          </div>
+          <Alert tone={isLocked ? 'err' : 'warn'} title="A change freeze is on">
+            {freezeCheck.freeze.reason} · until {new Date(freezeCheck.freeze.endsAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}.{' '}
+            {isLocked ? 'Only roles allowed by the freeze can deploy now.' : 'You can deploy with a reason; it is recorded in the audit log.'}
+          </Alert>
         )}
+        {error && <Alert tone="err">{error}</Alert>}
 
-        {/* Error banner */}
-        {error && (
-          <div className="mx-5 mt-4 p-3 bg-[#FAEBE9] border border-[#F1B5AC] rounded-[6px] flex items-center gap-2 text-[12px] text-[#C2412D]">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{error}</span>
-          </div>
-        )}
-
-        {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-5 space-y-4">
-          <div>
-            <label className="block text-[12px] font-mono uppercase font-semibold text-[#565f6b] mb-1.5">
-              TARGET PROJECT
-            </label>
-            {loading ? (
-              <div className="h-[34px] flex items-center gap-2 text-[12px] text-[#565f6b]">
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#005459]" />
-                <span>Loading available projects...</span>
-              </div>
-            ) : projects.length === 0 ? (
-              <div className="text-[12px] text-[#565f6b] p-2 bg-[#F4F6F5] rounded border border-[#CDD4D0]">
-                No projects registered in workspace. Please create a project first.
-              </div>
-            ) : (
-              <select
-                value={selectedProjectId}
-                onChange={(e) => setSelectedProjectId(e.target.value)}
-                className="w-full h-[34px] px-3 bg-[#FFFFFF] border border-[#CDD4D0] rounded-[6px] text-[13px] text-[#101d26] outline-none focus:border-[#005459] focus:ring-2 focus:ring-[#005459]/15 cursor-pointer"
-              >
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({p.defaultBranch || 'main'})
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-[12px] font-mono uppercase font-semibold text-[#565f6b] mb-1.5">
-                FLEET TARGETS
-              </label>
-              <div className="relative flex items-center">
-                <Server className="w-3.5 h-3.5 text-[#565f6b] absolute left-3 pointer-events-none" />
-                <div className="w-full h-[34px] pl-8 pr-3 bg-[#F4F6F5] border border-[#CDD4D0] rounded-[6px] text-[12px] text-[#565f6b] flex items-center font-mono truncate">
-                  {servers.length > 0 ? `${servers.length} target fleet` : 'All project targets'}
-                </div>
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-[12px] font-mono uppercase font-semibold text-[#565f6b] mb-1.5">
-                GIT BRANCH
-              </label>
-              <div className="relative flex items-center">
-                <GitBranch className="w-3.5 h-3.5 text-[#565f6b] absolute left-3 pointer-events-none" />
-                <input
-                  type="text"
-                  value={branch}
-                  onChange={(e) => setBranch(e.target.value)}
-                  placeholder="main"
-                  className="w-full h-[34px] pl-8 pr-3 bg-[#FFFFFF] border border-[#CDD4D0] rounded-[6px] text-[12px] font-mono text-[#101d26] outline-none focus:border-[#005459] focus:ring-2 focus:ring-[#005459]/15"
-                />
-              </div>
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-[12px] font-mono uppercase font-semibold text-[#565f6b] mb-1.5">
-              DEPLOYMENT MESSAGE
-            </label>
-            <input
-              type="text"
-              value={commitMsg}
-              onChange={(e) => setCommitMsg(e.target.value)}
-              placeholder="e.g. fix: optimize token validation"
-              className="w-full h-[34px] px-3 bg-[#FFFFFF] border border-[#CDD4D0] rounded-[6px] text-[13px] text-[#101d26] outline-none focus:border-[#005459] focus:ring-2 focus:ring-[#005459]/15"
-            />
-          </div>
-
-          <div className="pt-3 border-t border-[#E2E7E4] flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={submitting}
-              className="h-[34px] px-3.5 rounded-[6px] bg-[#FFFFFF] hover:bg-[#F4F6F5] border border-[#CDD4D0] text-[13px] text-[#101d26] font-medium transition-colors cursor-pointer disabled:opacity-50 w-full sm:w-auto"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={submitting || projects.length === 0 || isLocked || (requiresBypass && !emergencyBypassNote.trim())}
-              className="h-[34px] px-4 rounded-[6px] bg-[#005459] hover:bg-[#0B5459] active:bg-[#083F43] text-white text-[13px] font-medium flex items-center justify-center gap-1.5 transition-colors shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed w-full sm:w-auto"
-            >
-              {submitting ? (
-                <>
-                  <Loader2 className="w-3 h-3 animate-spin" />
-                  <span>Queueing...</span>
-                </>
-              ) : (
-                <>
-                  <Play className="w-3 h-3 fill-current" />
-                  <span>Deploy Now</span>
-                </>
+        {loading ? (
+          <Loading label="Loading projects…" />
+        ) : projects.length === 0 ? (
+          <p className="text-[14px] text-app-muted">There are no projects yet. Create one first.</p>
+        ) : (
+          <>
+            <Field label="Project">
+              {(id) => (
+                <select id={id} value={projectId} onChange={(e) => setProjectId(e.target.value)} className={selectClass}>
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
               )}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+            </Field>
+
+            <fieldset>
+              <legend className="mb-1.5 text-[13px] font-medium text-app-fg">Targets</legend>
+              {targets.length === 0 ? (
+                <p className="text-[13.5px] text-app-muted">This project has no targets yet. Add one on the project page.</p>
+              ) : (
+                <ul className="rounded-lg border border-app-line divide-y divide-app-line">
+                  {targets.map((t) => (
+                    <li key={t.id}>
+                      <label className="flex items-center gap-3 px-3.5 py-2.5 cursor-pointer hover:bg-app-hover/60">
+                        <input type="checkbox" checked={targetIds.includes(t.id)} onChange={() => toggleTarget(t.id)} className="w-4 h-4 accent-[var(--app-accent)]" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[14px] text-app-fg">{t.name}</span>
+                          <span className="block text-[12.5px] text-app-subtle truncate">
+                            {t.server?.name} · <Mono>{t.branch || project?.defaultBranch || 'main'}</Mono>
+                          </span>
+                        </span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </fieldset>
+
+            <Field label="Branch" optional hint="Leave empty to deploy each target's own branch.">
+              {(id, describedBy) => (
+                <input id={id} aria-describedby={describedBy} value={branch} onChange={(e) => setBranch(e.target.value)} placeholder={project?.defaultBranch || 'main'} spellCheck={false} className={`${inputClass} font-mono text-[13px]`} />
+              )}
+            </Field>
+
+            {needsReason && (
+              <Field label="Reason for deploying during the freeze">
+                {(id) => <input id={id} value={bypassReason} onChange={(e) => setBypassReason(e.target.value)} placeholder="Hotfix for checkout outage" maxLength={500} className={inputClass} />}
+              </Field>
+            )}
+          </>
+        )}
+      </form>
+    </Modal>
   )
 }
-
