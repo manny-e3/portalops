@@ -6,6 +6,7 @@ import {
   CreditCard,
   Eye,
   Gauge,
+  Globe,
   HardDrive,
   Inbox,
   LayoutDashboard,
@@ -37,6 +38,7 @@ export const SECTIONS = [
 
   { id: 'billing', group: 'revenue', label: 'Billing', icon: CreditCard, desc: 'Subscriptions and payments, late payments, cancellations and trials ending.' },
   { id: 'growth', group: 'revenue', label: 'Growth', icon: TrendingUp, desc: 'Onboarding funnel, stalled workspaces and pending invitations.' },
+  { id: 'website', group: 'revenue', label: 'Website analytics', icon: Globe, desc: 'Visitors to the public site: how they found it (search, social, campaigns), where they are and the pages they view.' },
   { id: 'reports', group: 'revenue', label: 'Reports', icon: BarChart3, desc: 'Revenue, subscriptions and usage per workspace.' },
 
   { id: 'access', group: 'governance', label: 'Support access', icon: Eye, desc: 'Every time staff viewed a workspace as support: who, which workspace, why and for how long.' },

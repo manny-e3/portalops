@@ -36,7 +36,7 @@ export function PrivacyPolicy() {
       title="Privacy Policy"
       eyebrow="Legal"
       lead="We collect the minimum information needed to run your deployments, and we never intercept or store your end users’ traffic."
-      meta={['Effective November 1, 2026', 'Last updated December 17, 2026', 'GDPR & CCPA']}
+      meta={['Effective November 1, 2026', 'Last updated December 18, 2026', 'GDPR & CCPA']}
       sections={SECTIONS}
       related={[
         ['/terms', 'Terms of Service'],
@@ -80,6 +80,13 @@ export function PrivacyPolicy() {
           </DataItem>
           <DataItem title="Activity and support records">
             An audit log of actions in your workspace, including the IP address each came from, and messages you send us through the contact form.
+          </DataItem>
+          <DataItem title="Visits to our website">
+            When you browse our public website (not the signed-in console): the pages you view, the website or link that brought you here (its
+            address without the query string) and any campaign tags in that link, your IP address and the approximate location we look up from
+            it on our own servers (country, region, city), your browser and device type, language and screen size, and whether the visit ended in
+            a sign-up. We use this to see how people find PortalOps and which pages help them. Nothing is recorded if your browser sends Do Not
+            Track or Global Privacy Control, and no cookie is used.
           </DataItem>
         </ul>
       </LegalSection>
@@ -160,6 +167,10 @@ export function PrivacyPolicy() {
           <li>
             <code>portal_theme</code> stores your preference for the light or dark theme.
           </li>
+          <li>
+            <code>po_visit</code> in session storage holds a random ID for your current visit to our website, so its page views are counted
+            together. It is deleted when you close the tab and replaced after 30 minutes without activity.
+          </li>
         </ul>
       </LegalSection>
 
@@ -199,6 +210,10 @@ export function PrivacyPolicy() {
           <li>
             <strong>Deployment logs:</strong> Log lines are deleted after 90 days by default, or sooner if your workspace admins choose a shorter period.
             Deployment records and the audit log are kept while your workspace exists.
+          </li>
+          <li>
+            <strong>Website visits:</strong> Records of visits to our public website, including IP addresses and locations, are deleted after 90
+            days.
           </li>
           <li>
             <strong>Server autonomy:</strong> Deleting a server from PortalOps does not destroy your underlying cloud machine. It simply deletes our

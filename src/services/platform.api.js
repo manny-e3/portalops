@@ -81,6 +81,12 @@ export const platformApi = {
   exportUsageReport: (query) => apiDownload('/platform/reports/usage/export', { query: clean(query), filename: 'usage-report.csv' }),
   getRevenueReport: () => api('/platform/reports/revenue'),
 
+  // Website analytics (visits to the public site)
+  getWebsiteReport: (query) => api('/platform/website/report', { query: clean(query) }),
+  getWebsiteVisits: (query) => api('/platform/website/visits', { query: clean(query) }),
+  getWebsiteVisit: (id) => api(`/platform/website/visits/${encodeURIComponent(id)}`),
+  exportWebsiteVisits: (query) => apiDownload('/platform/website/visits/export', { query: clean(query), filename: 'website-visits.csv' }),
+
   // Billing across workspaces (never Paystack codes)
   getBillingOverview: () => api('/platform/billing/overview'),
   getSubscriptions: (query) => api('/platform/billing/subscriptions', { query: clean(query) }),

@@ -14,6 +14,7 @@ import { SupportTab } from './platform/SupportTab'
 import { CommunicationsTab } from './platform/CommunicationsTab'
 import { SettingsTab } from './platform/SettingsTab'
 import { ReportsTab } from './platform/ReportsTab'
+import { WebsiteTab } from './platform/WebsiteTab'
 import { BillingTab } from './platform/BillingTab'
 import { SupportAccessTab } from './platform/SupportAccessTab'
 import { ColumnChart } from './platform/ColumnChart'
@@ -245,6 +246,7 @@ export function PlatformAdminView() {
           {tab === 'comms' && <CommunicationsTab platformRole={platformRole} />}
           {tab === 'settings' && <SettingsTab platformRole={platformRole} />}
           {tab === 'reports' && <ReportsTab platformRole={platformRole} />}
+          {tab === 'website' && <WebsiteTab platformRole={platformRole} />}
           {tab === 'billing' && <BillingTab platformRole={platformRole} />}
           {tab === 'access' && <SupportAccessTab platformRole={platformRole} />}
         </>

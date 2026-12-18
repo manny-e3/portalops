@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect } from 'react'
 import { api, setOnSessionEnded, ApiError, getAuthToken, setAuthTokens, clearAuthTokens, getRefreshToken, setCsrfToken } from '../services/api'
 import { connectSocket, disconnectSocket, setSocketSessionEndedHandler } from '../services/socket'
+import { currentVisitId } from '../utils/analytics'
 
 const AuthContext = createContext(null)
 
@@ -195,6 +196,7 @@ export function AuthProvider({ children }) {
           password,
           organizationName: orgName,
           role: assignedRole,
+          visitId: currentVisitId(),
         },
       })
 
